@@ -1259,6 +1259,30 @@
           keepBuffer: 1,
           opacity: 0.75
         }).addTo(state.map);
+        const LocateControl = L.Control.extend({
+          options: { position: 'topleft' },
+          onAdd: function() {
+            const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+            const btn = L.DomUtil.create('a', '', container);
+            btn.href = '#';
+            btn.title = 'Center map on my location';
+            btn.setAttribute('aria-label', 'Center map on my location');
+            btn.style.cssText = 'display:flex;align-items:center;justify-content:center;width:30px;height:30px;background:#fff;color:#362A00;cursor:pointer;';
+            btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><circle cx="12" cy="12" r="2" fill="#00B2E9" stroke="#00B2E9"/></svg>';
+            L.DomEvent.disableClickPropagation(container);
+            L.DomEvent.on(btn, 'click', function(ev) {
+              L.DomEvent.preventDefault(ev);
+              if (state.map && state.lat != null && state.lon != null) {
+                state.map.setView([state.lat, state.lon], Math.max(state.map.getZoom(), 9), { animate: true });
+                if (state.marker) {
+                  state.marker.bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${state.locationName || 'Your Location'}</strong><br/>${state.lat.toFixed(2)}°, ${state.lon.toFixed(2)}°</div>`).openPopup();
+                }
+              }
+            });
+            return container;
+          }
+        });
+        state.map.addControl(new LocateControl());
         state.map.on('click', handleMapClick);
       } else {
         state.map.setView([lat, lon], 7);
@@ -1281,7 +1305,7 @@
 
     async function handleMapClick(e) {
       const lat = e.latlng.lat;
-      const lon = e.latlng.lng;
+      const lon = ((e.latlng.lng + 180) % 360 + 360) % 360 - 180;
       const coordLabel = `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
 
       if (state.clickPopup) state.map.closePopup(state.clickPopup);
