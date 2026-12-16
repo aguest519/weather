@@ -7,7 +7,7 @@ export async function onRequestGet() {
 
   try {
     const now = new Date();
-    const from = new Date(now.getTime() - 3 * 86400000).toISOString().slice(0, 10);
+    const from = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
     const to = now.toISOString().slice(0, 10);
     const gdacsUrl = `https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC&fromDate=${from}&toDate=${to}`;
 
@@ -23,12 +23,12 @@ export async function onRequestGet() {
     const trk = [];
     const cone = [];
 
-    // Filter to active/recent systems (todate within last 24h)
-    const cutoff = now.getTime() - 24 * 3600000;
+    // Filter to active/recent systems (todate within last 48h)
+    const cutoff = now.getTime() - 48 * 3600000;
     const active = features.filter((f) => {
       const td = f?.properties?.todate ? Date.parse(f.properties.todate) : now.getTime();
       return !Number.isNaN(td) && td >= cutoff;
-    }).slice(0, 8);
+    }).slice(0, 10);
 
     await Promise.allSettled(
       active.map(async (f) => {
@@ -61,7 +61,6 @@ export async function onRequestGet() {
           }
         });
 
-        // Try fetching GDACS episode track/cone geometry if eventid/episodeid present
         if (p.eventid && p.episodeid) {
           try {
             const gRes = await fetch(

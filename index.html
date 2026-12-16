@@ -2239,16 +2239,21 @@
     async function fetchAtlanticHurricanes(lat, lon) {
       state.tropicalRawData = { pts: [], trk: [], cone: [] };
       const base = 'https://mapservices.weather.noaa.gov/tropical/rest/services/tropical/NHC_tropical_weather/MapServer';
+      const esriBase = 'https://services9.arcgis.com/RHVPKKiFTONKtxq3/ArcGIS/rest/services/Active_Hurricanes_v1/FeatureServer';
       const now = new Date();
-      const from = new Date(now.getTime() - 3 * 86400000).toISOString().slice(0, 10);
+      const from = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
       const to = now.toISOString().slice(0, 10);
       const gdacsUrl = `https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC&fromDate=${from}&toDate=${to}`;
 
       try {
-        const [ptsRes, trkRes, coneRes, cfTropRes, gdacsRes] = await Promise.allSettled([
+        const [ptsRes, trkRes, coneRes, esriObsRes, esriFcstRes, esriTrkRes, esriConeRes, cfTropRes, gdacsRes] = await Promise.allSettled([
           fetch(`${base}/6/query?where=1%3D1&outFields=*&f=geojson`),
           fetch(`${base}/7/query?where=1%3D1&outFields=*&f=geojson`),
           fetch(`${base}/8/query?where=1%3D1&outFields=*&f=geojson`),
+          fetch(`${esriBase}/1/query?where=1%3D1&outFields=*&f=geojson`),
+          fetch(`${esriBase}/0/query?where=1%3D1&outFields=*&f=geojson`),
+          fetch(`${esriBase}/2/query?where=1%3D1&outFields=*&f=geojson`),
+          fetch(`${esriBase}/4/query?where=1%3D1&outFields=*&f=geojson`),
           location.protocol.startsWith('http') ? fetch('/functions/tropical') : Promise.reject('no-fn'),
           fetch(gdacsUrl)
         ]);
@@ -2259,6 +2264,43 @@
 
         const seenNames = new Set(pts.map((f) => (f.properties?.STORMNAME || f.properties?.NAME || '').toUpperCase()).filter(Boolean));
 
+        // Merge Esri Living Atlas Active_Hurricanes_v1 (CORS-enabled global feed)
+        const esriObs = esriObsRes.status === 'fulfilled' && esriObsRes.value.ok ? (await esriObsRes.value.json()).features || [] : [];
+        const esriFcst = esriFcstRes.status === 'fulfilled' && esriFcstRes.value.ok ? (await esriFcstRes.value.json()).features || [] : [];
+        const esriTrk = esriTrkRes.status === 'fulfilled' && esriTrkRes.value.ok ? (await esriTrkRes.value.json()).features || [] : [];
+        const esriCone = esriConeRes.status === 'fulfilled' && esriConeRes.value.ok ? (await esriConeRes.value.json()).features || [] : [];
+
+        [...esriObs, ...esriFcst].forEach((f) => {
+          const p = f.properties || {};
+          const nm = (p.STORMNAME || p.NAME || '').toUpperCase();
+          if (nm && !seenNames.has(nm)) {
+            pts.push({
+              ...f,
+              properties: {
+                ...p,
+                STORMNAME: p.STORMNAME || p.NAME || 'Tropical System',
+                STORMTYPE: p.STORMTYPE || p.CAT || 'Tropical Cyclone',
+                MAXWIND: p.MAXWIND || p.INTENSITY || null,
+                TAU: p.FCSTPRD !== undefined ? Number(p.FCSTPRD) : (p.TAU !== undefined ? Number(p.TAU) : 0),
+                DATELBL: p.DATELBL || p.ADVDATE || (p.FCSTPRD ? `+${p.FCSTPRD}h` : 'Now · Live')
+              }
+            });
+          }
+        });
+        esriTrk.forEach((f) => {
+          const nm = (f.properties?.STORMNAME || '').toUpperCase();
+          if (!nm || !seenNames.has(nm)) trk.push(f);
+        });
+        esriCone.forEach((f) => {
+          const nm = (f.properties?.STORMNAME || '').toUpperCase();
+          if (!nm || !seenNames.has(nm)) cone.push(f);
+        });
+
+        pts.forEach((f) => {
+          const nm = (f.properties?.STORMNAME || f.properties?.NAME || '').toUpperCase();
+          if (nm) seenNames.add(nm);
+        });
+
         let globalData = null;
         if (cfTropRes.status === 'fulfilled' && cfTropRes.value.ok) {
           const cfJson = await cfTropRes.value.json();
@@ -2266,7 +2308,7 @@
         }
         if (!globalData && gdacsRes.status === 'fulfilled' && gdacsRes.value.ok) {
           const gJson = await gdacsRes.value.json();
-          const cutoff = now.getTime() - 24 * 3600000;
+          const cutoff = now.getTime() - 48 * 3600000;
           const gPts = [];
           (gJson?.features || []).forEach((f) => {
             const p = f.properties || {};
