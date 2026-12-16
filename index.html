@@ -3301,6 +3301,7 @@
       const colW = Math.max(4, stepX * 0.65);
 
       const pts = [];
+      const ptCoords = [];
       const bars = [];
       const labels = [];
       const hits = [];
@@ -3312,10 +3313,12 @@
         if (prob > 0) {
           bars.push(`<rect x="${(x - colW / 2).toFixed(1)}" y="${(padT + plotH - barH).toFixed(1)}" width="${colW.toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#00B2E9" fill-opacity="0.32" />`);
         }
+        let y = null;
         if (temps[i] !== null) {
-          const y = padT + plotH - ((temps[i] - minT) / spanT) * plotH;
+          y = padT + plotH - ((temps[i] - minT) / spanT) * plotH;
           pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
         }
+        ptCoords.push({ x, y, prob });
         if (i === 0 || i % 6 === 0) {
           const dt = new Date(h.time);
           const lbl = i === 0 ? 'Now' : dt.toLocaleTimeString([], { hour: 'numeric' }).replace(' ', '');
@@ -3326,29 +3329,105 @@
 
       const unitSym = state.unit === 'imperial' ? '°F' : '°C';
       wrap.innerHTML = `
-        <div class="mb-1 flex items-center justify-between text-[11px]">
-          <span class="font-bold text-[#FFF3D7]">${chartHours.length}h Temp &amp; Precip Timeline</span>
-          <div class="flex items-center gap-3 text-[10px] text-[#F4E3B7]/80">
-            <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-[#FAC809]"></span>Temp (${Math.round(minT)}–${Math.round(maxT)}${unitSym})</span>
-            <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-[#00B2E9]"></span>Precip %</span>
+        <div class="relative">
+          <div class="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span class="font-bold text-[#FFF3D7]">${chartHours.length}h Temp &amp; Precip Timeline</span>
+            <div class="flex items-center gap-3 text-[10px] text-[#F4E3B7]/80">
+              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-[#FAC809]"></span>Temp (${Math.round(minT)}–${Math.round(maxT)}${unitSym})</span>
+              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-[#00B2E9]"></span>Precip %</span>
+            </div>
           </div>
+          <svg id="hourlyChartSvg" viewBox="0 0 ${W} ${H}" class="h-28 w-full overflow-visible select-none touch-pan-y">
+            <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#F4E3B7" stroke-opacity="0.12" stroke-dasharray="3 3" />
+            <line x1="${padL}" y1="${padT + plotH / 2}" x2="${W - padR}" y2="${padT + plotH / 2}" stroke="#F4E3B7" stroke-opacity="0.12" stroke-dasharray="3 3" />
+            <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#F4E3B7" stroke-opacity="0.18" />
+            <text x="2" y="${padT + 4}" fill="#F4E3B7" fill-opacity="0.65" font-size="10">${Math.round(maxT)}°</text>
+            <text x="2" y="${padT + plotH}" fill="#F4E3B7" fill-opacity="0.65" font-size="10">${Math.round(minT)}°</text>
+            ${bars.join('')}
+            <polyline fill="none" stroke="#FAC809" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}" />
+            <line id="hourlyChartCrosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#FFF3D7" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 3" class="hidden pointer-events-none" />
+            <circle id="hourlyChartDot" cx="0" cy="0" r="4.5" fill="#FAC809" stroke="#281F00" stroke-width="1.8" class="hidden pointer-events-none" />
+            ${labels.join('')}
+            ${hits.join('')}
+          </svg>
+          <div id="hourlyChartTooltip" class="pointer-events-none absolute top-6 z-20 hidden min-w-[160px] rounded-xl border border-[#F4E3B7]/35 bg-[#362A00]/95 p-2.5 text-[11px] text-[#FFF3D7] shadow-lg"></div>
         </div>
-        <svg viewBox="0 0 ${W} ${H}" class="h-28 w-full overflow-visible select-none">
-          <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#F4E3B7" stroke-opacity="0.12" stroke-dasharray="3 3" />
-          <line x1="${padL}" y1="${padT + plotH / 2}" x2="${W - padR}" y2="${padT + plotH / 2}" stroke="#F4E3B7" stroke-opacity="0.12" stroke-dasharray="3 3" />
-          <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#F4E3B7" stroke-opacity="0.18" />
-          <text x="2" y="${padT + 4}" fill="#F4E3B7" fill-opacity="0.65" font-size="10">${Math.round(maxT)}°</text>
-          <text x="2" y="${padT + plotH}" fill="#F4E3B7" fill-opacity="0.65" font-size="10">${Math.round(minT)}°</text>
-          ${bars.join('')}
-          <polyline fill="none" stroke="#FAC809" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}" />
-          ${labels.join('')}
-          ${hits.join('')}
-        </svg>
       `;
 
-      wrap.querySelectorAll('[data-chart-hour-idx]').forEach((el) => {
-        el.addEventListener('click', () => openHourModal(Number(el.dataset.chartHourIdx)));
+      const svg = document.getElementById('hourlyChartSvg');
+      const crosshair = document.getElementById('hourlyChartCrosshair');
+      const dot = document.getElementById('hourlyChartDot');
+      const tooltip = document.getElementById('hourlyChartTooltip');
+      if (!svg || !crosshair || !dot || !tooltip) return;
+
+      const showChartHour = (idx) => {
+        const h = chartHours[idx];
+        const pt = ptCoords[idx];
+        if (!h || !pt) return;
+        crosshair.setAttribute('x1', pt.x.toFixed(1));
+        crosshair.setAttribute('x2', pt.x.toFixed(1));
+        crosshair.classList.remove('hidden');
+
+        if (pt.y !== null) {
+          dot.setAttribute('cx', pt.x.toFixed(1));
+          dot.setAttribute('cy', pt.y.toFixed(1));
+          dot.classList.remove('hidden');
+        } else {
+          dot.classList.add('hidden');
+        }
+
+        const dt = new Date(h.time);
+        const timeStr = idx === 0
+          ? 'Now'
+          : dt.toLocaleDateString([], { weekday: 'short' }) + ' · ' + dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        const tempStr = h.tempC !== null ? fmtTemp(h.tempC, true) : '--';
+        const probStr = `${Math.round(pt.prob)}%`;
+        const amtStr = h.precipMm !== null && h.precipMm > 0 ? ` (${fmtPrecip(h.precipMm)})` : '';
+
+        tooltip.innerHTML = `
+          <div class="mb-1 border-b border-[#F4E3B7]/20 pb-1 text-[10px] font-bold uppercase tracking-wide text-[#F4E3B7]">${timeStr}</div>
+          <div class="flex items-center justify-between gap-3 py-0.5">
+            <span class="text-[#F4E3B7]/85">Temp</span>
+            <span class="font-mono font-bold text-[#FAC809]">${tempStr}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3 py-0.5">
+            <span class="text-[#F4E3B7]/85">Precip</span>
+            <span class="font-mono font-bold text-[#00B2E9]">${probStr}${amtStr}</span>
+          </div>
+          <div class="mt-1 text-[9px] text-[#F4E3B7]/65">Click for hour details</div>
+        `;
+        tooltip.classList.remove('hidden');
+        if (idx >= chartHours.length * 0.6) {
+          tooltip.style.left = 'auto';
+          tooltip.style.right = `${Math.max(4, ((W - pt.x) / W) * 100 + 2)}%`;
+        } else {
+          tooltip.style.right = 'auto';
+          tooltip.style.left = `${Math.min(64, (pt.x / W) * 100 + 2)}%`;
+        }
+      };
+
+      const hideChartHour = () => {
+        crosshair.classList.add('hidden');
+        dot.classList.add('hidden');
+        tooltip.classList.add('hidden');
+      };
+
+      svg.querySelectorAll('[data-chart-hour-idx]').forEach((el) => {
+        const idx = Number(el.dataset.chartHourIdx);
+        el.addEventListener('mouseenter', () => showChartHour(idx));
+        el.addEventListener('click', () => openHourModal(idx));
       });
+
+      svg.addEventListener('touchstart', (e) => {
+        const t = e.touches && e.touches[0];
+        if (!t) return;
+        const rect = svg.getBoundingClientRect();
+        const relX = ((t.clientX - rect.left) / Math.max(1, rect.width)) * W;
+        const idx = Math.max(0, Math.min(chartHours.length - 1, Math.round((relX - padL) / Math.max(1, stepX))));
+        showChartHour(idx);
+      }, { passive: true });
+
+      wrap.addEventListener('mouseleave', hideChartHour);
     }
 
     function renderHourlyStrip() {
@@ -3555,7 +3634,7 @@
         const colW = pW / Math.max(1, days - 1);
         const rx = i === 0 ? 0 : x - colW / 2;
         const rw = (i === 0 || i === days - 1) ? (i === 0 ? padL + colW / 2 : colW / 2 + padR) : colW;
-        return `<rect data-duel-day="${i}" x="${rx.toFixed(1)}" y="0" width="${rw.toFixed(1)}" height="${H}" fill="transparent" class="cursor-crosshair" />`;
+        return `<rect data-duel-day="${i}" x="${rx.toFixed(1)}" y="0" width="${rw.toFixed(1)}" height="${H}" fill="transparent" class="cursor-pointer" />`;
       }).join('');
 
       const unitLbl = mode === 'temp' ? '°' : (state.unit === 'imperial' ? '"' : 'mm');
@@ -3624,6 +3703,7 @@
         tooltip.innerHTML = `
           <div class="mb-1 border-b border-[#F4E3B7]/20 pb-1 text-[10px] font-bold uppercase tracking-wide text-[#F4E3B7]">${dayTitle} · High / Precip</div>
           ${rowsHtml}
+          <div class="mt-1 text-[9px] text-[#F4E3B7]/65">Click for day details</div>
         `;
         tooltip.classList.remove('hidden');
         if (dayIdx >= 4) {
@@ -3646,7 +3726,9 @@
         rect.addEventListener('mouseenter', () => showDuelDay(idx));
         rect.addEventListener('click', (e) => {
           e.stopPropagation();
-          showDuelDay(idx);
+          const targetDate = refDaily[idx]?.date;
+          const cIdx = (state.consensus?.daily || []).findIndex((cd) => cd.date === targetDate);
+          openDayModal(cIdx >= 0 ? cIdx : idx);
         });
       });
 
