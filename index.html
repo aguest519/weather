@@ -734,6 +734,7 @@
       wearDuration: '1-2h',
       tropicalDemoMode: false,
       tropicalRawData: { pts: [], trk: [], cone: [] },
+      tropicalFeedStatus: '',
       spcRiskSummary: [],
       nwsOffice: null,
       afdText: '',
@@ -2336,17 +2337,27 @@
           fetchWithTimeout(gdacsUrl, 4500)
         ]);
 
-        const pts = ptsRes.status === 'fulfilled' && ptsRes.value.ok ? (await ptsRes.value.json()).features || [] : [];
-        const trk = trkRes.status === 'fulfilled' && trkRes.value.ok ? (await trkRes.value.json()).features || [] : [];
-        const cone = coneRes.status === 'fulfilled' && coneRes.value.ok ? (await coneRes.value.json()).features || [] : [];
+        const safeJson = async (r) => {
+          if (r.status !== 'fulfilled' || !r.value || !r.value.ok) return null;
+          try { return await r.value.json(); } catch { return null; }
+        };
+        const [ptsJ, trkJ, coneJ, esriObsJ, esriFcstJ, esriTrkJ, esriConeJ, eonetJ, cfJson, gdacsJ] = await Promise.all([
+          safeJson(ptsRes), safeJson(trkRes), safeJson(coneRes),
+          safeJson(esriObsRes), safeJson(esriFcstRes), safeJson(esriTrkRes), safeJson(esriConeRes),
+          safeJson(eonetRes), safeJson(cfTropRes), safeJson(gdacsRes)
+        ]);
+
+        const pts = ptsJ?.features || [];
+        const trk = trkJ?.features || [];
+        const cone = coneJ?.features || [];
 
         const seenNames = new Set(pts.map((f) => (f.properties?.STORMNAME || f.properties?.NAME || '').toUpperCase()).filter(Boolean));
 
         // 1. Merge Esri Living Atlas Active_Hurricanes_v1
-        const esriObs = esriObsRes.status === 'fulfilled' && esriObsRes.value.ok ? (await esriObsRes.value.json()).features || [] : [];
-        const esriFcst = esriFcstRes.status === 'fulfilled' && esriFcstRes.value.ok ? (await esriFcstRes.value.json()).features || [] : [];
-        const esriTrk = esriTrkRes.status === 'fulfilled' && esriTrkRes.value.ok ? (await esriTrkRes.value.json()).features || [] : [];
-        const esriCone = esriConeRes.status === 'fulfilled' && esriConeRes.value.ok ? (await esriConeRes.value.json()).features || [] : [];
+        const esriObs = esriObsJ?.features || [];
+        const esriFcst = esriFcstJ?.features || [];
+        const esriTrk = esriTrkJ?.features || [];
+        const esriCone = esriConeJ?.features || [];
 
         // Keep only the latest observed position per storm from esriObs as Now (TAU=0); mark earlier ones as observed history
         const latestObsByStorm = new Map();
@@ -2408,8 +2419,8 @@
         });
 
         // 2. Merge NASA EONET severeStorms (CORS-enabled global JTWC/NHC feed)
-        if (eonetRes.status === 'fulfilled' && eonetRes.value.ok) {
-          const eData = await eonetRes.value.json();
+        if (eonetJ) {
+          const eData = eonetJ;
           const cutoffMs = now.getTime() - 7 * 86400000;
           (eData?.events || []).forEach((ev) => {
             const geom = Array.isArray(ev.geometry) ? ev.geometry.filter((g) => Array.isArray(g.coordinates) && typeof g.coordinates[0] === 'number' && typeof g.coordinates[1] === 'number') : [];
@@ -2455,13 +2466,12 @@
 
         // 3. Merge Cloudflare /functions/tropical or GDACS fallback
         let globalData = null;
-        if (cfTropRes.status === 'fulfilled' && cfTropRes.value.ok) {
-          const cfJson = await cfTropRes.value.json();
-          if (cfJson?.pts?.length) globalData = cfJson;
+        if (cfJson && Array.isArray(cfJson.pts) && cfJson.pts.length) {
+          globalData = cfJson;
         }
-        if (!globalData && gdacsRes.status === 'fulfilled' && gdacsRes.value.ok) {
-          const gJson = await gdacsRes.value.json();
-          const cutoff = now.getTime() - 48 * 3600000;
+        if (!globalData && gdacsJ) {
+          const gJson = gdacsJ;
+          const cutoff = now.getTime() - 96 * 3600000;
           const gPts = [];
           (gJson?.features || []).forEach((f) => {
             const p = f.properties || {};
@@ -2498,6 +2508,8 @@
           });
         }
 
+        const okJ = (j) => j ? '✓' : '×';
+        state.tropicalFeedStatus = `v3 · NHC ${okJ(ptsJ)} · Esri ${okJ(esriObsJ)} · NASA ${okJ(eonetJ)} · GDACS ${okJ(gdacsJ)} · CF ${okJ(cfJson)}`;
         state.tropicalRawData = { pts, trk, cone };
       } catch {}
       applyTropicalFilterAndRender(lat, lon);
@@ -3366,8 +3378,10 @@
       if (!state.hurricaneStorms.length) {
         badge.textContent = 'Quiet';
         badge.style.color = '#00B542';
+        const feedLine = state.tropicalFeedStatus ? `<div class="mt-1.5 text-[10px] text-[#F4E3B7]/55">${state.tropicalFeedStatus}</div>` : '';
         el.innerHTML = `
           <div>No active tropical storms or hurricanes in ${basinLabel}.</div>
+          ${feedLine}
           <button id="toggleTropicalDemoBtn" type="button" class="mt-2 inline-flex items-center gap-1 rounded-lg border border-[#FF837C]/40 bg-[#281F00] px-2.5 py-1 text-[10px] font-semibold text-[#FF837C] transition hover:bg-[#FF837C] hover:text-[#362A00]">Preview Active Storm Demo</button>
         `;
         document.getElementById('toggleTropicalDemoBtn')?.addEventListener('click', () => {

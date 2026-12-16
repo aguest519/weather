@@ -159,7 +159,7 @@ export async function onRequestGet() {
     for (const item of items) {
       const title = (item.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '').trim();
       const desc = (item.match(/<description>([\s\S]*?)<\/description>/i)?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '');
-      if (!/warning/i.test(title) || /abp|abio|abpw/i.test(title)) continue;
+      if (!title || /abp|abio|abpw|significant tropical weather/i.test(title)) continue;
 
       let textToParse = desc;
       let coordMatch = textToParse.match(/(\d+(?:\.\d+)?)\s*([NS])\s+(\d+(?:\.\d+)?)\s*([EW])/i);
