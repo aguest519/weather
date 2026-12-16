@@ -613,6 +613,8 @@
         <div id="dayModalSplits" class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4"></div>
       </div>
 
+      <div id="dayModalWearWrap" class="mt-4 rounded-xl border border-[#F4E3B7]/20 bg-[#362A00]/80 p-3"></div>
+
       <div class="mt-4 flex justify-end">
         <button id="dayModalJumpHourlyBtn" type="button" class="inline-flex items-center gap-1.5 rounded-xl bg-[#00B2E9] px-3.5 py-2 text-xs font-bold text-[#362A00] transition hover:opacity-90">
           <i data-lucide="clock" class="h-3.5 w-3.5"></i>
@@ -647,6 +649,8 @@
       </div>
 
       <div id="hourModalGrid" class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4"></div>
+
+      <div id="hourModalWearWrap" class="mt-4 rounded-xl border border-[#F4E3B7]/20 bg-[#362A00]/80 p-3"></div>
 
       <div class="mt-4 border-t border-[#F4E3B7]/15 pt-3">
         <div class="flex items-center justify-between">
@@ -726,6 +730,7 @@
       approachingStormCell: null,
       hurricaneStorms: [],
       tropicalBasin: 'ALL',
+      wearDuration: '1-2h',
       tropicalDemoMode: false,
       tropicalRawData: { pts: [], trk: [], cone: [] },
       spcRiskSummary: [],
@@ -1860,30 +1865,68 @@
       const now = Date.now();
       const fmtStep = (hrs) => hrs === 0 ? 'Now' : `+${hrs}h · ` + new Date(now + hrs * 3600000).toLocaleDateString([], { weekday: 'short', hour: 'numeric' });
       const pts = [
-        { geometry: { type: 'Point', coordinates: [-76.5, 24.8] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 3 Hurricane', MAXWIND: 100, PRESSURE: 954, MOVEMENT: 'NNW at 12 mph', BASIN: 'AL', DATELBL: fmtStep(0), TAU: 0 } },
+        { geometry: { type: 'Point', coordinates: [-76.5, 24.8] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 3 Hurricane', MAXWIND: 100, PRESSURE: 954, MOVEMENT: 'NNW at 12 mph', BASIN: 'AL', DATELBL: fmtStep(0), TAU: 0, LANDFALL_EST: 'Est. Landfall: ~+44h (SC/GA Coast)' } },
         { geometry: { type: 'Point', coordinates: [-78.2, 26.8] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 3 Hurricane', MAXWIND: 105, PRESSURE: 950, MOVEMENT: 'NNW at 13 mph', BASIN: 'AL', DATELBL: fmtStep(12), TAU: 12 } },
         { geometry: { type: 'Point', coordinates: [-79.5, 29.3] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 2 Hurricane', MAXWIND: 90, PRESSURE: 962, MOVEMENT: 'N at 14 mph', BASIN: 'AL', DATELBL: fmtStep(24), TAU: 24 } },
         { geometry: { type: 'Point', coordinates: [-79.8, 32.1] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 1 Hurricane', MAXWIND: 75, PRESSURE: 974, MOVEMENT: 'NNE at 15 mph', BASIN: 'AL', DATELBL: fmtStep(48), TAU: 48 } },
         { geometry: { type: 'Point', coordinates: [-77.9, 34.8] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 55, PRESSURE: 988, MOVEMENT: 'NE at 18 mph', BASIN: 'AL', DATELBL: fmtStep(72), TAU: 72 } },
 
-        { geometry: { type: 'Point', coordinates: [-89.2, 26.4] }, properties: { STORMNAME: 'TS Marco (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 45, PRESSURE: 998, MOVEMENT: 'N at 10 mph', BASIN: 'AL', DATELBL: fmtStep(0), TAU: 0 } },
+        { geometry: { type: 'Point', coordinates: [-89.2, 26.4] }, properties: { STORMNAME: 'TS Marco (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 45, PRESSURE: 998, MOVEMENT: 'N at 10 mph', BASIN: 'AL', DATELBL: fmtStep(0), TAU: 0, LANDFALL_EST: 'Est. Landfall: ~+36h (LA Coast)' } },
         { geometry: { type: 'Point', coordinates: [-89.8, 28.0] }, properties: { STORMNAME: 'TS Marco (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 50, PRESSURE: 995, MOVEMENT: 'N at 11 mph', BASIN: 'AL', DATELBL: fmtStep(24), TAU: 24 } },
         { geometry: { type: 'Point', coordinates: [-90.2, 29.7] }, properties: { STORMNAME: 'TS Marco (Demo)', STORMTYPE: 'Tropical Depression', MAXWIND: 30, PRESSURE: 1004, MOVEMENT: 'NNE at 12 mph', BASIN: 'AL', DATELBL: fmtStep(48), TAU: 48 } },
 
+        { geometry: { type: 'Point', coordinates: [-47.5, 14.8] }, properties: { STORMNAME: 'TS Nadia (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 50, PRESSURE: 996, MOVEMENT: 'WNW at 15 mph', BASIN: 'AL', DATELBL: fmtStep(0), TAU: 0, LANDFALL_POTENTIAL: 'Far out · Potential Caribbean/US landfall in 5–7 days' } },
+        { geometry: { type: 'Point', coordinates: [-51.8, 16.0] }, properties: { STORMNAME: 'TS Nadia (Demo)', STORMTYPE: 'Cat 1 Hurricane', MAXWIND: 65, PRESSURE: 985, MOVEMENT: 'WNW at 15 mph', BASIN: 'AL', DATELBL: fmtStep(24), TAU: 24 } },
+        { geometry: { type: 'Point', coordinates: [-56.2, 17.4] }, properties: { STORMNAME: 'TS Nadia (Demo)', STORMTYPE: 'Cat 2 Hurricane', MAXWIND: 85, PRESSURE: 970, MOVEMENT: 'WNW at 14 mph', BASIN: 'AL', DATELBL: fmtStep(48), TAU: 48 } },
+
         { geometry: { type: 'Point', coordinates: [-109.5, 18.2] }, properties: { STORMNAME: 'Hurricane Vance (Demo)', STORMTYPE: 'Cat 1 Hurricane', MAXWIND: 70, PRESSURE: 980, MOVEMENT: 'NW at 11 mph', BASIN: 'EP', DATELBL: fmtStep(0), TAU: 0 } },
-        { geometry: { type: 'Point', coordinates: [-110.8, 20.1] }, properties: { STORMNAME: 'Hurricane Vance (Demo)', STORMTYPE: 'Cat 1 Hurricane', MAXWIND: 75, PRESSURE: 976, MOVEMENT: 'NW at 12 mph', BASIN: 'EP', DATELBL: fmtStep(24), TAU: 24 } },
-        { geometry: { type: 'Point', coordinates: [-112.4, 23.8] }, properties: { STORMNAME: 'Hurricane Vance (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 50, PRESSURE: 992, MOVEMENT: 'NNW at 13 mph', BASIN: 'EP', DATELBL: fmtStep(48), TAU: 48 } }
+        { geometry: { type: 'Point', coordinates: [-111.5, 19.8] }, properties: { STORMNAME: 'Hurricane Vance (Demo)', STORMTYPE: 'Cat 1 Hurricane', MAXWIND: 75, PRESSURE: 976, MOVEMENT: 'WNW at 12 mph', BASIN: 'EP', DATELBL: fmtStep(24), TAU: 24 } },
+        { geometry: { type: 'Point', coordinates: [-114.2, 21.6] }, properties: { STORMNAME: 'Hurricane Vance (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 50, PRESSURE: 992, MOVEMENT: 'WNW at 13 mph', BASIN: 'EP', DATELBL: fmtStep(48), TAU: 48 } }
       ];
       const trk = [
         { type: 'Feature', properties: { STORMNAME: 'Hurricane Elena (Demo)', BASIN: 'AL' }, geometry: { type: 'LineString', coordinates: [[-76.5, 24.8], [-78.2, 26.8], [-79.5, 29.3], [-79.8, 32.1], [-77.9, 34.8]] } },
         { type: 'Feature', properties: { STORMNAME: 'TS Marco (Demo)', BASIN: 'AL' }, geometry: { type: 'LineString', coordinates: [[-89.2, 26.4], [-89.8, 28.0], [-90.2, 29.7]] } },
-        { type: 'Feature', properties: { STORMNAME: 'Hurricane Vance (Demo)', BASIN: 'EP' }, geometry: { type: 'LineString', coordinates: [[-109.5, 18.2], [-110.8, 20.1], [-112.4, 23.8]] } }
+        { type: 'Feature', properties: { STORMNAME: 'TS Nadia (Demo)', BASIN: 'AL' }, geometry: { type: 'LineString', coordinates: [[-47.5, 14.8], [-51.8, 16.0], [-56.2, 17.4]] } },
+        { type: 'Feature', properties: { STORMNAME: 'Hurricane Vance (Demo)', BASIN: 'EP' }, geometry: { type: 'LineString', coordinates: [[-109.5, 18.2], [-111.5, 19.8], [-114.2, 21.6]] } }
       ];
       const cone = [
         { type: 'Feature', properties: { STORMNAME: 'Hurricane Elena (Demo)', BASIN: 'AL' }, geometry: { type: 'Polygon', coordinates: [[[-76.5, 24.8], [-77.4, 26.9], [-78.2, 29.5], [-77.9, 32.3], [-75.5, 35.2], [-79.9, 35.6], [-81.4, 32.1], [-80.8, 29.1], [-79.1, 26.6], [-76.5, 24.8]]] } },
-        { type: 'Feature', properties: { STORMNAME: 'TS Marco (Demo)', BASIN: 'AL' }, geometry: { type: 'Polygon', coordinates: [[[-89.2, 26.4], [-88.8, 28.1], [-88.7, 29.9], [-91.4, 29.8], [-90.7, 27.9], [-89.2, 26.4]]] } }
+        { type: 'Feature', properties: { STORMNAME: 'TS Marco (Demo)', BASIN: 'AL' }, geometry: { type: 'Polygon', coordinates: [[[-89.2, 26.4], [-88.8, 28.1], [-88.7, 29.9], [-91.4, 29.8], [-90.7, 27.9], [-89.2, 26.4]]] } },
+        { type: 'Feature', properties: { STORMNAME: 'TS Nadia (Demo)', BASIN: 'AL' }, geometry: { type: 'Polygon', coordinates: [[[-47.5, 14.8], [-51.5, 17.3], [-56.0, 19.4], [-57.1, 15.6], [-52.1, 14.5], [-47.5, 14.8]]] } }
       ];
       return { pts, trk, cone };
+    }
+
+    function isApproxLandPoint(lat, lon) {
+      // Simplified coastal/land regions for Atlantic/Gulf/Caribbean/Mexico landfall detection
+      if (lat >= 25.0 && lat <= 31.0 && lon >= -82.8 && lon <= -80.0) return true; // FL peninsula
+      if (lat >= 29.5 && lat <= 35.5 && lon >= -97.5 && lon <= -75.5) return true; // US Gulf / Southeast coast
+      if (lat >= 35.5 && lat <= 45.0 && lon >= -77.5 && lon <= -69.5) return true; // Mid-Atlantic / New England
+      if (lat >= 19.0 && lat <= 23.2 && lon >= -84.8 && lon <= -74.2) return true; // Cuba
+      if (lat >= 17.8 && lat <= 20.0 && lon >= -74.5 && lon <= -68.3) return true; // Hispaniola
+      if (lat >= 17.9 && lat <= 18.6 && lon >= -67.3 && lon <= -65.5) return true; // Puerto Rico
+      if (lat >= 14.5 && lat <= 21.6 && lon >= -97.5 && lon <= -86.8) return true; // Mexico / Yucatan / Central America
+      return false;
+    }
+
+    function computeStormLandfall(storm) {
+      if (storm.landfallEst || storm.landfallPotential) return;
+      const tl = storm.timeline || [];
+      if (tl.length < 2) return;
+      const startOnLand = isApproxLandPoint(tl[0].lat, tl[0].lon);
+      if (!startOnLand) {
+        for (let i = 1; i < tl.length; i++) {
+          if (isApproxLandPoint(tl[i].lat, tl[i].lon)) {
+            storm.landfallEst = `Est. Landfall: ~${tl[i].timeLabel}`;
+            return;
+          }
+        }
+      }
+      const first = tl[0];
+      const last = tl[tl.length - 1];
+      if ((storm.miles > 500 || first.lon > -68) && last.lon < first.lon - 1.5 && last.lat >= 10 && last.lat <= 40) {
+        storm.landfallPotential = 'Far out · Potential landfall if current track holds';
+      }
     }
 
     let activeTropicalModalStorm = null;
@@ -1900,7 +1943,8 @@
 
       document.getElementById('tropicalModalTitle').textContent = storm.name;
       const dStr = state.unit === 'imperial' ? `${Math.round(storm.miles)} mi ${storm.dir} of you` : `${Math.round(storm.miles * 1.60934)} km ${storm.dir} of you`;
-      document.getElementById('tropicalModalSub').textContent = `${storm.type} · ${dStr}`;
+      const lfNote = storm.landfallEst ? ` · ${storm.landfallEst}` : (storm.landfallPotential ? ` · ${storm.landfallPotential}` : '');
+      document.getElementById('tropicalModalSub').textContent = `${storm.type} · ${dStr}${lfNote}`;
 
       const windMph = storm.windKt ? `${Math.round(storm.windKt * 1.15)} mph` : '--';
       const pressStr = storm.pressure ? `${storm.pressure} mb` : '--';
@@ -2004,6 +2048,8 @@
             windKt: ptInfo.windKt,
             pressure: p.PRESSURE || p.MSLP || null,
             movement: p.MOVEMENT || null,
+            landfallEst: p.LANDFALL_EST || null,
+            landfallPotential: p.LANDFALL_POTENTIAL || null,
             lat: coords[1],
             lon: coords[0],
             miles,
@@ -2011,10 +2057,14 @@
             timeline: [ptInfo]
           });
         } else {
-          stormMap.get(name).timeline.push(ptInfo);
+          const st = stormMap.get(name);
+          st.timeline.push(ptInfo);
+          if (!st.landfallEst && p.LANDFALL_EST) st.landfallEst = p.LANDFALL_EST;
+          if (!st.landfallPotential && p.LANDFALL_POTENTIAL) st.landfallPotential = p.LANDFALL_POTENTIAL;
         }
       });
       state.hurricaneStorms = Array.from(stormMap.values());
+      state.hurricaneStorms.forEach(computeStormLandfall);
 
       if (state.map) {
         filteredCone.forEach((f) => {
@@ -2028,6 +2078,9 @@
           }));
         });
         state.hurricaneStorms.forEach((storm) => {
+          const lfPopupLine = storm.landfallEst
+            ? `<br/><strong style="color:#FD4102;">${storm.landfallEst}</strong>`
+            : (storm.landfallPotential ? `<br/><strong style="color:#9A7200;">${storm.landfallPotential}</strong>` : '');
           storm.timeline.forEach((pt, idx) => {
             const isCurrent = idx === 0;
             const dot = L.circleMarker([pt.lat, pt.lon], {
@@ -2037,10 +2090,8 @@
               fillOpacity: 1,
               weight: isCurrent ? 2 : 1.5
             });
-            dot.bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${storm.name}</strong><br/>${pt.timeLabel} · ${pt.type}<br/>Max Wind: ${pt.windKt ? Math.round(pt.windKt * 1.15) + ' mph (' + pt.windKt + ' kt)' : '--'}</div>`);
-            dot.on('click', () => {
-              dot.openPopup();
-            });
+            dot.bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${storm.name}</strong><br/>${pt.timeLabel} · ${pt.type}<br/>Max Wind: ${pt.windKt ? Math.round(pt.windKt * 1.15) + ' mph (' + pt.windKt + ' kt)' : '--'}${isCurrent ? lfPopupLine : ''}</div>`);
+            dot.on('click', () => dot.openPopup());
             state.hurricaneLayerGroup.addLayer(dot);
 
             const shortLbl = pt.tau !== null ? (pt.tau === 0 ? 'Now' : `+${pt.tau}h`) : pt.timeLabel;
@@ -2950,10 +3001,14 @@
         const row = document.createElement('div');
         row.className = 'mb-1.5 flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-transparent px-2 py-1.5 transition hover:border-[#FF837C]/40 hover:bg-[#281F00]/70 last:mb-0';
         row.title = 'Click for forecast track timeline';
+        const lfLine = st.landfallEst
+          ? `<div class="mt-0.5 text-[10px] font-semibold text-[#FD4102]">${st.landfallEst}</div>`
+          : (st.landfallPotential ? `<div class="mt-0.5 text-[10px] font-semibold text-[#FAC809]">${st.landfallPotential}</div>` : '');
         row.innerHTML = `
           <div>
             <div class="font-bold text-[#FFF3D7]">${st.name} (${st.type})</div>
             <div class="text-[11px] text-[#F4E3B7]/80">${dStr}${st.windKt ? ' · ' + Math.round(st.windKt * 1.15) + ' mph' : ''} · Tap for timeline</div>
+            ${lfLine}
           </div>
         `;
         row.addEventListener('click', () => openTropicalModal(st));
@@ -3749,6 +3804,80 @@
       });
     }
 
+    function buildWearAdvice({ tempC, feelsLikeC, minC, windKmh, precipProb, precipMm, uv, duration, isDayModal }) {
+      const refC = feelsLikeC !== null && feelsLikeC !== undefined ? feelsLikeC : tempC;
+      const f = refC !== null && refC !== undefined ? (refC * 9 / 5 + 32) : 65;
+      const windMph = windKmh !== null && windKmh !== undefined ? windKmh * 0.621371 : 0;
+      const parts = [];
+
+      if (f <= 32) {
+        parts.push('Heavy winter coat, warm sweater/thermal layer, gloves, and a beanie.');
+      } else if (f <= 45) {
+        parts.push('Warm insulated jacket or coat over a long-sleeve layer.');
+      } else if (f <= 57) {
+        parts.push('Medium jacket, fleece, or hoodie over a base layer.');
+      } else if (f <= 68) {
+        parts.push('Light jacket, cardigan, or long-sleeve shirt.');
+      } else if (f <= 79) {
+        parts.push('T-shirt or light breathable top with comfortable pants or shorts.');
+      } else {
+        parts.push('Light, breathable short-sleeve clothing or shorts.');
+      }
+
+      if (precipProb >= 40 || (precipMm !== null && precipMm >= 0.5)) {
+        parts.push('Bring a waterproof rain jacket or umbrella and water-resistant shoes.');
+      }
+      if (windMph >= 18) {
+        parts.push('A wind-blocking outer layer will help with gusty winds.');
+      }
+      if (duration === '3-4h' || duration === 'all-day') {
+        if (isDayModal && tempC !== null && minC !== null && (tempC - minC) >= 8) {
+          parts.push('Pack an extra layer—temperatures will swing noticeably.');
+        }
+        if (uv !== null && uv !== undefined && uv >= 5) {
+          parts.push(`Wear sunglasses and sunscreen (UV ${uv.toFixed(0)}).`);
+        }
+      } else if (duration === '30m') {
+        parts.push('Quick trip—no need to overpack.');
+      }
+
+      return parts.join(' ');
+    }
+
+    function renderWearBox(containerId, data, onDurationChange) {
+      const wrap = document.getElementById(containerId);
+      if (!wrap) return;
+      const dur = state.wearDuration || '1-2h';
+      const opts = [
+        { id: '30m', label: '< 30m' },
+        { id: '1-2h', label: '1–2 hrs' },
+        { id: '3-4h', label: '3–4 hrs' },
+        { id: 'all-day', label: 'All Day' }
+      ];
+      const advice = buildWearAdvice({ ...data, duration: dur });
+      wrap.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#F4E3B7]/85">
+            <i data-lucide="shirt" class="h-3.5 w-3.5 text-[#FAC809]"></i>
+            <span>What Should You Wear?</span>
+          </div>
+          <div class="inline-flex rounded-lg border border-[#F4E3B7]/20 bg-[#281F00] p-0.5 text-[10px] font-semibold">
+            ${opts.map((o) => `
+              <button type="button" data-wear-dur="${o.id}" class="rounded-md px-2 py-0.5 transition ${dur === o.id ? 'bg-[#FAC809] text-[#362A00] font-bold' : 'text-[#F4E3B7]/80 hover:text-[#FFF3D7]'}">${o.label}</button>
+            `).join('')}
+          </div>
+        </div>
+        <p class="mt-2 text-xs leading-relaxed text-[#FFF3D7]">${advice}</p>
+      `;
+      wrap.querySelectorAll('[data-wear-dur]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.wearDuration = btn.dataset.wearDur;
+          onDurationChange();
+        });
+      });
+      lucide.createIcons();
+    }
+
     let activeHourModalIdx = 0;
     function calcDewPointC(tempC, rh) {
       if (tempC === null || rh === null || rh <= 0) return null;
@@ -3827,6 +3956,17 @@
           `;
         }).join('');
       }
+
+      renderWearBox('hourModalWearWrap', {
+        tempC: h.tempC,
+        feelsLikeC: h.feelsLikeC,
+        minC: null,
+        windKmh: h.windKmh,
+        precipProb: h.precipProb ?? 0,
+        precipMm: h.precipMm ?? 0,
+        uv: uvVal,
+        isDayModal: false
+      }, () => openHourModal(activeHourModalIdx));
 
       const modal = document.getElementById('hourModal');
       modal.classList.remove('hidden');
@@ -4155,6 +4295,17 @@
           </div>
         `;
       }).join('');
+
+      renderWearBox('dayModalWearWrap', {
+        tempC: d.maxC,
+        feelsLikeC: d.maxC,
+        minC: d.minC,
+        windKmh: d.windMaxKmh,
+        precipProb: d.precipProb ?? 0,
+        precipMm: d.precipMm ?? 0,
+        uv: d.uvMax,
+        isDayModal: true
+      }, () => openDayModal(activeDayModalIdx));
 
       const modal = document.getElementById('dayModal');
       modal.classList.remove('hidden');
