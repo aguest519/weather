@@ -573,6 +573,7 @@
         <button id="closeTropicalModalBtn" type="button" class="rounded-lg border border-[#F4E3B7]/25 px-2.5 py-1 text-xs font-semibold text-[#F4E3B7] hover:bg-[#281F00]">Close</button>
       </div>
       <div id="tropicalModalStats" class="mt-3 grid grid-cols-3 gap-2"></div>
+      <div id="tropicalModalLandfallBar" class="mt-3 hidden rounded-xl border px-3 py-2 text-xs font-semibold"></div>
       <div class="mt-4">
         <div class="text-[11px] font-bold uppercase tracking-wide text-[#F4E3B7]/80">Forecast Track Timeline</div>
         <div id="tropicalModalTimeline" class="mt-2 max-h-56 space-y-1.5 overflow-y-auto pr-1"></div>
@@ -1865,13 +1866,13 @@
       const now = Date.now();
       const fmtStep = (hrs) => hrs === 0 ? 'Now' : `+${hrs}h · ` + new Date(now + hrs * 3600000).toLocaleDateString([], { weekday: 'short', hour: 'numeric' });
       const pts = [
-        { geometry: { type: 'Point', coordinates: [-76.5, 24.8] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 3 Hurricane', MAXWIND: 100, PRESSURE: 954, MOVEMENT: 'NNW at 12 mph', BASIN: 'AL', DATELBL: fmtStep(0), TAU: 0, LANDFALL_EST: 'Est. Landfall: ~+44h (SC/GA Coast)' } },
+        { geometry: { type: 'Point', coordinates: [-76.5, 24.8] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 3 Hurricane', MAXWIND: 100, PRESSURE: 954, MOVEMENT: 'NNW at 12 mph', BASIN: 'AL', DATELBL: fmtStep(0), TAU: 0 } },
         { geometry: { type: 'Point', coordinates: [-78.2, 26.8] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 3 Hurricane', MAXWIND: 105, PRESSURE: 950, MOVEMENT: 'NNW at 13 mph', BASIN: 'AL', DATELBL: fmtStep(12), TAU: 12 } },
         { geometry: { type: 'Point', coordinates: [-79.5, 29.3] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 2 Hurricane', MAXWIND: 90, PRESSURE: 962, MOVEMENT: 'N at 14 mph', BASIN: 'AL', DATELBL: fmtStep(24), TAU: 24 } },
         { geometry: { type: 'Point', coordinates: [-79.8, 32.1] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Cat 1 Hurricane', MAXWIND: 75, PRESSURE: 974, MOVEMENT: 'NNE at 15 mph', BASIN: 'AL', DATELBL: fmtStep(48), TAU: 48 } },
         { geometry: { type: 'Point', coordinates: [-77.9, 34.8] }, properties: { STORMNAME: 'Hurricane Elena (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 55, PRESSURE: 988, MOVEMENT: 'NE at 18 mph', BASIN: 'AL', DATELBL: fmtStep(72), TAU: 72 } },
 
-        { geometry: { type: 'Point', coordinates: [-89.2, 26.4] }, properties: { STORMNAME: 'TS Marco (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 45, PRESSURE: 998, MOVEMENT: 'N at 10 mph', BASIN: 'AL', DATELBL: fmtStep(0), TAU: 0, LANDFALL_EST: 'Est. Landfall: ~+36h (LA Coast)' } },
+        { geometry: { type: 'Point', coordinates: [-89.2, 26.4] }, properties: { STORMNAME: 'TS Marco (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 45, PRESSURE: 998, MOVEMENT: 'N at 10 mph', BASIN: 'AL', DATELBL: fmtStep(0), TAU: 0 } },
         { geometry: { type: 'Point', coordinates: [-89.8, 28.0] }, properties: { STORMNAME: 'TS Marco (Demo)', STORMTYPE: 'Tropical Storm', MAXWIND: 50, PRESSURE: 995, MOVEMENT: 'N at 11 mph', BASIN: 'AL', DATELBL: fmtStep(24), TAU: 24 } },
         { geometry: { type: 'Point', coordinates: [-90.2, 29.7] }, properties: { STORMNAME: 'TS Marco (Demo)', STORMTYPE: 'Tropical Depression', MAXWIND: 30, PRESSURE: 1004, MOVEMENT: 'NNE at 12 mph', BASIN: 'AL', DATELBL: fmtStep(48), TAU: 48 } },
 
@@ -1897,34 +1898,127 @@
       return { pts, trk, cone };
     }
 
+    const COASTAL_LANDMARKS = [
+      { name: 'Miami, FL', lat: 25.76, lon: -80.19 },
+      { name: 'West Palm Beach, FL', lat: 26.71, lon: -80.05 },
+      { name: 'Cape Canaveral, FL', lat: 28.39, lon: -80.60 },
+      { name: 'Daytona Beach, FL', lat: 29.21, lon: -81.02 },
+      { name: 'Jacksonville, FL', lat: 30.33, lon: -81.40 },
+      { name: 'Savannah / Tybee Island, GA', lat: 32.00, lon: -80.85 },
+      { name: 'Hilton Head Island, SC', lat: 32.22, lon: -80.75 },
+      { name: 'Charleston, SC', lat: 32.78, lon: -79.93 },
+      { name: 'Georgetown / Pawleys Island, SC', lat: 33.37, lon: -79.17 },
+      { name: 'Myrtle Beach, SC', lat: 33.69, lon: -78.89 },
+      { name: 'Wilmington, NC', lat: 34.21, lon: -77.79 },
+      { name: 'Morehead City, NC', lat: 34.72, lon: -76.73 },
+      { name: 'Cape Hatteras, NC', lat: 35.25, lon: -75.53 },
+      { name: 'Virginia Beach, VA', lat: 36.85, lon: -75.98 },
+      { name: 'Tampa Bay, FL', lat: 27.77, lon: -82.64 },
+      { name: 'Cedar Key, FL', lat: 29.14, lon: -83.03 },
+      { name: 'Panama City, FL', lat: 30.16, lon: -85.66 },
+      { name: 'Pensacola, FL', lat: 30.42, lon: -87.22 },
+      { name: 'Mobile, AL', lat: 30.25, lon: -88.08 },
+      { name: 'Grand Isle, LA', lat: 29.24, lon: -89.99 },
+      { name: 'Morgan City, LA', lat: 29.55, lon: -91.21 },
+      { name: 'Lake Charles, LA', lat: 29.78, lon: -93.22 },
+      { name: 'Galveston, TX', lat: 29.30, lon: -94.80 },
+      { name: 'Corpus Christi, TX', lat: 27.80, lon: -97.10 },
+      { name: 'San Juan, PR', lat: 18.47, lon: -66.11 },
+      { name: 'Cancun, MX', lat: 21.16, lon: -86.85 }
+    ];
+
+    function nearestCoastalLandmark(lat, lon) {
+      let best = COASTAL_LANDMARKS[0];
+      let bestD = Infinity;
+      for (const lm of COASTAL_LANDMARKS) {
+        const d = haversineMiles(lat, lon, lm.lat, lm.lon);
+        if (d < bestD) { bestD = d; best = lm; }
+      }
+      return best.name;
+    }
+
     function isApproxLandPoint(lat, lon) {
-      // Simplified coastal/land regions for Atlantic/Gulf/Caribbean/Mexico landfall detection
-      if (lat >= 25.0 && lat <= 31.0 && lon >= -82.8 && lon <= -80.0) return true; // FL peninsula
-      if (lat >= 29.5 && lat <= 35.5 && lon >= -97.5 && lon <= -75.5) return true; // US Gulf / Southeast coast
-      if (lat >= 35.5 && lat <= 45.0 && lon >= -77.5 && lon <= -69.5) return true; // Mid-Atlantic / New England
-      if (lat >= 19.0 && lat <= 23.2 && lon >= -84.8 && lon <= -74.2) return true; // Cuba
+      // Accurate US/Gulf/Caribbean/Mexico coastal approximation
+      if (lat >= 25.1 && lat <= 30.5 && lon >= -82.7 && lon <= -80.05) return true; // FL peninsula
+      if (lat >= 30.5 && lat <= 32.1 && lon >= -85.0 && lon <= -81.1) return true; // GA coast
+      if (lat >= 32.1 && lat <= 33.85 && lon >= -82.0 && lon <= (-80.85 + (lat - 32.1) * 1.15)) return true; // SC coast
+      if (lat >= 33.85 && lat <= 36.6 && lon >= -82.0 && lon <= (-78.6 + (lat - 33.85) * 1.1)) return true; // NC coast
+      if (lat >= 36.6 && lat <= 44.5 && lon >= -78.0 && lon <= -69.5) return true; // Mid-Atlantic / NE
+      if (lat >= 29.15 && lat <= 31.0 && lon >= -97.5 && lon <= -84.0) return true; // N Gulf Coast (TX/LA/MS/AL/FL panhandle)
+      if (lat >= 19.8 && lat <= 23.2 && lon >= -84.8 && lon <= -74.2) return true; // Cuba
       if (lat >= 17.8 && lat <= 20.0 && lon >= -74.5 && lon <= -68.3) return true; // Hispaniola
-      if (lat >= 17.9 && lat <= 18.6 && lon >= -67.3 && lon <= -65.5) return true; // Puerto Rico
-      if (lat >= 14.5 && lat <= 21.6 && lon >= -97.5 && lon <= -86.8) return true; // Mexico / Yucatan / Central America
+      if (lat >= 17.9 && lat <= 18.55 && lon >= -67.3 && lon <= -65.5) return true; // Puerto Rico
+      if (lat >= 14.5 && lat <= 21.6 && lon >= -97.5 && lon <= -86.8) return true; // Mexico / Yucatan
       return false;
     }
 
+    function expandTimelineTo6h(rawTimeline) {
+      if (!rawTimeline || rawTimeline.length < 2) return rawTimeline || [];
+      const sorted = [...rawTimeline].sort((a, b) => (a.tau ?? 0) - (b.tau ?? 0));
+      const hasTaus = sorted.every((p) => p.tau !== null && p.tau !== undefined && !Number.isNaN(p.tau));
+      if (!hasTaus) return sorted;
+
+      const now = Date.now();
+      const out = [];
+      for (let i = 0; i < sorted.length - 1; i++) {
+        const a = sorted[i];
+        const b = sorted[i + 1];
+        out.push(a);
+        const dt = b.tau - a.tau;
+        if (dt > 6 && b.tau <= 72) {
+          for (let t = a.tau + 6; t < b.tau && t <= 72; t += 6) {
+            const frac = (t - a.tau) / dt;
+            const ilat = a.lat + (b.lat - a.lat) * frac;
+            const ilon = a.lon + (b.lon - a.lon) * frac;
+            const iwind = (a.windKt !== null && b.windKt !== null) ? Math.round(a.windKt + (b.windKt - a.windKt) * frac) : (a.windKt ?? b.windKt);
+            const lbl = `+${t}h · ` + new Date(now + t * 3600000).toLocaleDateString([], { weekday: 'short', hour: 'numeric' });
+            out.push({
+              timeLabel: lbl,
+              tau: t,
+              type: frac < 0.5 ? a.type : b.type,
+              windKt: iwind,
+              lat: ilat,
+              lon: ilon,
+              interpolated: true
+            });
+          }
+        }
+      }
+      out.push(sorted[sorted.length - 1]);
+      return out.filter((p) => p.tau === null || p.tau <= 72);
+    }
+
     function computeStormLandfall(storm) {
-      if (storm.landfallEst || storm.landfallPotential) return;
       const tl = storm.timeline || [];
       if (tl.length < 2) return;
       const startOnLand = isApproxLandPoint(tl[0].lat, tl[0].lon);
       if (!startOnLand) {
-        for (let i = 1; i < tl.length; i++) {
-          if (isApproxLandPoint(tl[i].lat, tl[i].lon)) {
-            storm.landfallEst = `Est. Landfall: ~${tl[i].timeLabel}`;
-            return;
+        for (let i = 0; i < tl.length - 1; i++) {
+          const a = tl[i], b = tl[i + 1];
+          const steps = 12;
+          for (let s = 1; s <= steps; s++) {
+            const frac = s / steps;
+            const ilat = a.lat + (b.lat - a.lat) * frac;
+            const ilon = a.lon + (b.lon - a.lon) * frac;
+            if (isApproxLandPoint(ilat, ilon)) {
+              const tauA = a.tau ?? (i * 6);
+              const tauB = b.tau ?? ((i + 1) * 6);
+              const lfTau = Math.round(tauA + (tauB - tauA) * frac);
+              const lm = nearestCoastalLandmark(ilat, ilon);
+              const lfDate = new Date(Date.now() + lfTau * 3600000).toLocaleDateString([], { weekday: 'short', hour: 'numeric' });
+              storm.landfallEst = `Est. Landfall: ~+${lfTau}h (${lfDate}) near ${lm}`;
+              storm.landfallTau = lfTau;
+              storm.landfallLat = ilat;
+              storm.landfallLon = ilon;
+              storm.landfallLandmark = lm;
+              return;
+            }
           }
         }
       }
       const first = tl[0];
       const last = tl[tl.length - 1];
-      if ((storm.miles > 500 || first.lon > -68) && last.lon < first.lon - 1.5 && last.lat >= 10 && last.lat <= 40) {
+      if (!storm.landfallPotential && (storm.miles > 500 || first.lon > -68) && last.lon < first.lon - 1.5 && last.lat >= 10 && last.lat <= 40) {
         storm.landfallPotential = 'Far out · Potential landfall if current track holds';
       }
     }
@@ -1943,8 +2037,7 @@
 
       document.getElementById('tropicalModalTitle').textContent = storm.name;
       const dStr = state.unit === 'imperial' ? `${Math.round(storm.miles)} mi ${storm.dir} of you` : `${Math.round(storm.miles * 1.60934)} km ${storm.dir} of you`;
-      const lfNote = storm.landfallEst ? ` · ${storm.landfallEst}` : (storm.landfallPotential ? ` · ${storm.landfallPotential}` : '');
-      document.getElementById('tropicalModalSub').textContent = `${storm.type} · ${dStr}${lfNote}`;
+      document.getElementById('tropicalModalSub').textContent = `${storm.type} · ${dStr}`;
 
       const windMph = storm.windKt ? `${Math.round(storm.windKt * 1.15)} mph` : '--';
       const pressStr = storm.pressure ? `${storm.pressure} mb` : '--';
@@ -1960,23 +2053,51 @@
         </div>
       `).join('');
 
+      const lfBar = document.getElementById('tropicalModalLandfallBar');
+      if (lfBar) {
+        if (storm.landfallEst) {
+          lfBar.className = 'mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#FD4102]/60 bg-[#FD4102]/20 px-3 py-2 text-xs font-semibold text-[#FFF3D7]';
+          lfBar.innerHTML = `<span>${storm.landfallEst}</span><span class="rounded bg-[#FD4102] px-1.5 py-0.5 text-[10px] font-bold text-[#FFF3D7]">LANDFALL</span>`;
+        } else if (storm.landfallPotential) {
+          lfBar.className = 'mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#FAC809]/60 bg-[#FAC809]/15 px-3 py-2 text-xs font-semibold text-[#FAC809]';
+          lfBar.innerHTML = `<span>${storm.landfallPotential}</span><span class="rounded bg-[#FAC809] px-1.5 py-0.5 text-[10px] font-bold text-[#362A00]">WATCH</span>`;
+        } else {
+          lfBar.className = 'mt-3 hidden';
+          lfBar.innerHTML = '';
+        }
+      }
+
       const tlEl = document.getElementById('tropicalModalTimeline');
       const tl = storm.timeline || [];
       if (!tl.length) {
         tlEl.innerHTML = '<div class="text-xs text-[#F4E3B7]/75">No forecast timeline points available.</div>';
       } else {
-        tlEl.innerHTML = tl.map((pt, idx) => `
-          <button type="button" data-trop-pt-idx="${idx}" class="flex w-full items-center justify-between gap-2 rounded-xl border border-[#F4E3B7]/15 bg-[#281F00]/80 px-3 py-2 text-left text-xs transition hover:border-[#FF837C]/60 hover:bg-[#281F00]">
-            <div>
-              <div class="font-bold text-[#FFF3D7]">${pt.timeLabel}</div>
-              <div class="text-[11px] text-[#F4E3B7]/80">${pt.type}</div>
-            </div>
-            <div class="text-right">
-              <div class="font-mono font-bold text-[#FF837C]">${pt.windKt ? Math.round(pt.windKt * 1.15) + ' mph' : '--'}</div>
-              <div class="text-[10px] text-[#F4E3B7]/65">${pt.lat.toFixed(1)}°, ${pt.lon.toFixed(1)}°</div>
-            </div>
-          </button>
-        `).join('');
+        let lfInserted = false;
+        const rows = [];
+        tl.forEach((pt, idx) => {
+          if (!lfInserted && storm.landfallTau !== undefined && pt.tau !== null && pt.tau >= storm.landfallTau) {
+            lfInserted = true;
+            rows.push(`
+              <div class="flex items-center justify-between gap-2 rounded-xl border border-[#FD4102]/60 bg-[#FD4102]/20 px-3 py-1.5 text-[11px] font-bold text-[#FFF3D7]">
+                <span>Est. Landfall · near ${storm.landfallLandmark}</span>
+                <span class="font-mono text-[#FD4102]">~+${storm.landfallTau}h</span>
+              </div>
+            `);
+          }
+          rows.push(`
+            <button type="button" data-trop-pt-idx="${idx}" class="flex w-full items-center justify-between gap-2 rounded-xl border border-[#F4E3B7]/15 bg-[#281F00]/80 px-3 py-2 text-left text-xs transition hover:border-[#FF837C]/60 hover:bg-[#281F00]">
+              <div>
+                <div class="font-bold text-[#FFF3D7]">${pt.timeLabel}</div>
+                <div class="text-[11px] text-[#F4E3B7]/80">${pt.type}</div>
+              </div>
+              <div class="text-right">
+                <div class="font-mono font-bold text-[#FF837C]">${pt.windKt ? Math.round(pt.windKt * 1.15) + ' mph' : '--'}</div>
+                <div class="text-[10px] text-[#F4E3B7]/65">${pt.lat.toFixed(1)}°, ${pt.lon.toFixed(1)}°</div>
+              </div>
+            </button>
+          `);
+        });
+        tlEl.innerHTML = rows.join('');
         tlEl.querySelectorAll('[data-trop-pt-idx]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const pt = tl[Number(btn.dataset.tropPtIdx)];
@@ -2048,7 +2169,7 @@
             windKt: ptInfo.windKt,
             pressure: p.PRESSURE || p.MSLP || null,
             movement: p.MOVEMENT || null,
-            landfallEst: p.LANDFALL_EST || null,
+            landfallEst: null,
             landfallPotential: p.LANDFALL_POTENTIAL || null,
             lat: coords[1],
             lon: coords[0],
@@ -2059,12 +2180,14 @@
         } else {
           const st = stormMap.get(name);
           st.timeline.push(ptInfo);
-          if (!st.landfallEst && p.LANDFALL_EST) st.landfallEst = p.LANDFALL_EST;
           if (!st.landfallPotential && p.LANDFALL_POTENTIAL) st.landfallPotential = p.LANDFALL_POTENTIAL;
         }
       });
       state.hurricaneStorms = Array.from(stormMap.values());
-      state.hurricaneStorms.forEach(computeStormLandfall);
+      state.hurricaneStorms.forEach((st) => {
+        st.timeline = expandTimelineTo6h(st.timeline);
+        computeStormLandfall(st);
+      });
 
       if (state.map) {
         filteredCone.forEach((f) => {
@@ -2084,11 +2207,11 @@
           storm.timeline.forEach((pt, idx) => {
             const isCurrent = idx === 0;
             const dot = L.circleMarker([pt.lat, pt.lon], {
-              radius: isCurrent ? 7 : 4.5,
+              radius: isCurrent ? 7 : (pt.interpolated ? 3.5 : 4.5),
               color: '#362A00',
               fillColor: isCurrent ? '#FD4102' : '#FF837C',
-              fillOpacity: 1,
-              weight: isCurrent ? 2 : 1.5
+              fillOpacity: pt.interpolated ? 0.85 : 1,
+              weight: isCurrent ? 2 : 1.3
             });
             dot.bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${storm.name}</strong><br/>${pt.timeLabel} · ${pt.type}<br/>Max Wind: ${pt.windKt ? Math.round(pt.windKt * 1.15) + ' mph (' + pt.windKt + ' kt)' : '--'}${isCurrent ? lfPopupLine : ''}</div>`);
             dot.on('click', () => dot.openPopup());
@@ -2098,7 +2221,7 @@
             const lblIcon = L.divIcon({
               className: '',
               html: `<div style="background:#281F00;color:#FFF3D7;border:1px solid #FF837C;border-radius:999px;padding:1px 5px;font-size:9px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.45);cursor:pointer;">${shortLbl}</div>`,
-              iconSize: [38, 16],
+              iconSize: [34, 15],
               iconAnchor: [-6, 8]
             });
             const lblMarker = L.marker([pt.lat, pt.lon], { icon: lblIcon });
