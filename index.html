@@ -171,10 +171,10 @@
               <option value="IO">Indian Ocean</option>
               <option value="SH">S. Hemisphere</option>
             </select>
-            <span id="hurricaneBadge" class="rounded-full bg-[#281F00] px-2 py-0.5 text-[10px] font-semibold text-[#F4E3B7]">NHC Live</span>
+            <span id="hurricaneBadge" class="rounded-full bg-[#281F00] px-2 py-0.5 text-[10px] font-semibold text-[#F4E3B7]">Global Live</span>
           </div>
         </div>
-        <div id="hurricaneContent" class="mt-2.5 text-xs text-[#F4E3B7]/85">Checking NOAA NHC...</div>
+        <div id="hurricaneContent" class="mt-2.5 text-xs text-[#F4E3B7]/85">Checking global tropical feeds...</div>
       </div>
 
       <div class="glass-card rounded-2xl p-4">
@@ -1790,7 +1790,7 @@
           const trackCol = cell.isPrimary ? '#FAC809' : (isAp ? markerCol : cell.cls.color);
           const distLabel = state.unit === 'imperial' ? `${Math.round(cell.miles)} mi ${cell.dir}` : `${Math.round(cell.miles * 1.60934)} km ${cell.dir}`;
           const speedLabel = cell.speedMph >= 3
-            ? `${state.unit === 'imperial' ? cell.speedMph + ' mph' : Math.round(cell.speedMph * 1.6) + ' km/h'} ${cell.moveDir}`
+            ? `Moving ${cell.moveDir} at ${state.unit === 'imperial' ? cell.speedMph + ' mph' : Math.round(cell.speedMph * 1.6) + ' km/h'}`
             : 'Slow-moving';
 
           const cellMarker = L.circleMarker([cell.lat, cell.lon], {
@@ -1799,16 +1799,16 @@
             fillColor: markerCol,
             fillOpacity: 0.92,
             weight: cell.isPrimary || isAp ? 2 : 1.5
-          }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.isPrimary ? 'Closest · ' : ''}${cell.cls.type}</strong><br/>${distLabel} · ${speedLabel}</div>`);
+          }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.isPrimary ? 'Closest · ' : ''}${cell.cls.type}</strong><br/>${distLabel}<br/><strong>${speedLabel}</strong></div>`);
           state.stormTrackLayerGroup.addLayer(cellMarker);
 
           if (cell.trackPoints.length >= 2) {
             const poly = L.polyline(cell.trackPoints.map((p) => [p.lat, p.lon]), {
               color: trackCol,
-              weight: cell.isPrimary || isAp ? 3 : 2.2,
-              opacity: cell.isPrimary || isAp ? 0.95 : 0.8,
+              weight: cell.isPrimary || isAp ? 3.5 : 2.5,
+              opacity: cell.isPrimary || isAp ? 0.95 : 0.85,
               dashArray: '6, 6'
-            });
+            }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.cls.type} Track</strong><br/>${distLabel}<br/><strong>${speedLabel}</strong></div>`);
             state.stormTrackLayerGroup.addLayer(poly);
             cell.trackPoints.slice(1).forEach((tp) => {
               const dot = L.circleMarker([tp.lat, tp.lon], {
@@ -1817,7 +1817,7 @@
                 fillColor: trackCol,
                 fillOpacity: 0.95,
                 weight: 1.5
-              }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>+${tp.mins} min Track</strong><br/>${cell.cls.type} · Est. ${tp.timeStr} (${speedLabel})</div>`);
+              }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>+${tp.mins} min Track</strong><br/>${cell.cls.type} · Est. ${tp.timeStr}<br/><strong>${speedLabel}</strong></div>`);
               state.stormTrackLayerGroup.addLayer(dot);
             });
           }
@@ -1835,11 +1835,12 @@
           }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>Approaching: ${ap.cls.type}</strong><br/>${Math.round(ap.miles)} mi ${ap.dir} · Moving ${ap.moveDir} (ETA ~${ap.etaMins}m)</div>`);
           state.stormTrackLayerGroup.addLayer(apMarker);
           if (ap.trackPoints.length >= 2) {
+            const apMoveStr = ap.speedMph >= 3 ? `Moving ${ap.moveDir} at ${state.unit === 'imperial' ? ap.speedMph + ' mph' : Math.round(ap.speedMph * 1.6) + ' km/h'}` : 'Slow-moving';
             const apPoly = L.polyline(ap.trackPoints.map((p) => [p.lat, p.lon]), {
               color: apCol,
-              weight: 3,
+              weight: 3.5,
               dashArray: '6, 6'
-            });
+            }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>Approaching: ${ap.cls.type}</strong><br/><strong>${apMoveStr}</strong> (ETA ~${ap.etaMins}m)</div>`);
             state.stormTrackLayerGroup.addLayer(apPoly);
           }
         }
@@ -1954,7 +1955,12 @@
 
     function expandTimelineTo6h(rawTimeline) {
       if (!rawTimeline || rawTimeline.length < 2) return rawTimeline || [];
-      const sorted = [...rawTimeline].sort((a, b) => (a.tau ?? 0) - (b.tau ?? 0));
+      const byTau = new Map();
+      rawTimeline.forEach((pt, idx) => {
+        const key = pt.tau !== null && pt.tau !== undefined ? `T${pt.tau}` : `U${idx}`;
+        byTau.set(key, pt);
+      });
+      const sorted = Array.from(byTau.values()).sort((a, b) => (a.tau ?? 0) - (b.tau ?? 0));
       const hasTaus = sorted.every((p) => p.tau !== null && p.tau !== undefined && !Number.isNaN(p.tau));
       if (!hasTaus) return sorted;
 
@@ -2187,6 +2193,16 @@
       state.hurricaneStorms.forEach((st) => {
         st.timeline = expandTimelineTo6h(st.timeline);
         computeStormLandfall(st);
+        if (!st.movement && st.timeline.length >= 2) {
+          const a = st.timeline[0], b = st.timeline[1];
+          const dtH = (b.tau !== null && a.tau !== null && b.tau > a.tau) ? (b.tau - a.tau) : 6;
+          const distMi = haversineMiles(a.lat, a.lon, b.lat, b.lon);
+          const mph = Math.round(distMi / Math.max(1, dtH));
+          const dir = compassBearing(a.lat, a.lon, b.lat, b.lon);
+          if (mph >= 1) {
+            st.movement = state.unit === 'imperial' ? `${dir} at ${mph} mph` : `${dir} at ${Math.round(mph * 1.60934)} km/h`;
+          }
+        }
       });
 
       if (state.map) {
@@ -2196,11 +2212,23 @@
           }));
         });
         filteredTrk.forEach((f) => {
-          state.hurricaneLayerGroup.addLayer(L.geoJSON(f, {
-            style: { color: '#FFF3D7', weight: 2.5, dashArray: '5, 4' }
-          }));
+          const nm = (f.properties?.STORMNAME || f.properties?.NAME || '').toUpperCase();
+          const matchedStorm = state.hurricaneStorms.find((s) => s.name.toUpperCase() === nm);
+          let moveStr = matchedStorm?.movement ? `Moving ${matchedStorm.movement}` : '';
+          if (!moveStr && f.geometry?.type === 'LineString' && (f.geometry.coordinates || []).length >= 2) {
+            const cs = f.geometry.coordinates;
+            const p0 = cs[0], p1 = cs[1];
+            const dir = compassBearing(p0[1], p0[0], p1[1], p1[0]);
+            moveStr = `Moving ${dir}`;
+          }
+          const trkLayer = L.geoJSON(f, {
+            style: { color: '#FFF3D7', weight: 3, dashArray: '5, 4' }
+          });
+          trkLayer.bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${matchedStorm?.name || f.properties?.STORMNAME || 'Tropical Track'}</strong>${moveStr ? `<br/><strong>${moveStr}</strong>` : ''}${matchedStorm?.landfallEst ? `<br/><strong style="color:#FD4102;">${matchedStorm.landfallEst}</strong>` : ''}</div>`);
+          state.hurricaneLayerGroup.addLayer(trkLayer);
         });
         state.hurricaneStorms.forEach((storm) => {
+          const moveLine = storm.movement ? `<br/><strong>Moving ${storm.movement}</strong>` : '';
           const lfPopupLine = storm.landfallEst
             ? `<br/><strong style="color:#FD4102;">${storm.landfallEst}</strong>`
             : (storm.landfallPotential ? `<br/><strong style="color:#9A7200;">${storm.landfallPotential}</strong>` : '');
@@ -2213,20 +2241,22 @@
               fillOpacity: pt.interpolated ? 0.85 : 1,
               weight: isCurrent ? 2 : 1.3
             });
-            dot.bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${storm.name}</strong><br/>${pt.timeLabel} · ${pt.type}<br/>Max Wind: ${pt.windKt ? Math.round(pt.windKt * 1.15) + ' mph (' + pt.windKt + ' kt)' : '--'}${isCurrent ? lfPopupLine : ''}</div>`);
+            dot.bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${storm.name}</strong><br/>${pt.timeLabel} · ${pt.type}<br/>Max Wind: ${pt.windKt ? Math.round(pt.windKt * 1.15) + ' mph (' + pt.windKt + ' kt)' : '--'}${moveLine}${isCurrent ? lfPopupLine : ''}</div>`);
             dot.on('click', () => dot.openPopup());
             state.hurricaneLayerGroup.addLayer(dot);
 
-            const shortLbl = pt.tau !== null ? (pt.tau === 0 ? 'Now' : `+${pt.tau}h`) : pt.timeLabel;
-            const lblIcon = L.divIcon({
-              className: '',
-              html: `<div style="background:#281F00;color:#FFF3D7;border:1px solid #FF837C;border-radius:999px;padding:1px 5px;font-size:9px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.45);cursor:pointer;">${shortLbl}</div>`,
-              iconSize: [34, 15],
-              iconAnchor: [-6, 8]
-            });
-            const lblMarker = L.marker([pt.lat, pt.lon], { icon: lblIcon });
-            lblMarker.on('click', () => openTropicalModal(storm));
-            state.hurricaneLayerGroup.addLayer(lblMarker);
+            if ((pt.tau === 0 && isCurrent) || (pt.tau !== null && pt.tau > 0)) {
+              const shortLbl = pt.tau === 0 ? 'Now' : `+${pt.tau}h`;
+              const lblIcon = L.divIcon({
+                className: '',
+                html: `<div style="background:#281F00;color:#FFF3D7;border:1px solid #FF837C;border-radius:999px;padding:1px 5px;font-size:9px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.45);cursor:pointer;">${shortLbl}</div>`,
+                iconSize: [34, 15],
+                iconAnchor: [-6, 8]
+              });
+              const lblMarker = L.marker([pt.lat, pt.lon], { icon: lblIcon });
+              lblMarker.on('click', () => openTropicalModal(storm));
+              state.hurricaneLayerGroup.addLayer(lblMarker);
+            }
           });
         });
         if (state.showHurricanes && (filteredCone.length || filteredTrk.length || state.hurricaneStorms.length)) {
@@ -2275,7 +2305,7 @@
           fetchWithTimeout(`${esriBase}/0/query?where=1%3D1&outFields=*&f=geojson`, 4500),
           fetchWithTimeout(`${esriBase}/2/query?where=1%3D1&outFields=*&f=geojson`, 4500),
           fetchWithTimeout(`${esriBase}/4/query?where=1%3D1&outFields=*&f=geojson`, 4500),
-          fetchWithTimeout(eonetUrl, 4500),
+          fetchWithTimeout(eonetUrl, 9000),
           location.protocol.startsWith('http') ? fetchWithTimeout('/functions/tropical', 4500) : Promise.reject('no-fn'),
           fetchWithTimeout(gdacsUrl, 4500)
         ]);
@@ -2292,22 +2322,50 @@
         const esriTrk = esriTrkRes.status === 'fulfilled' && esriTrkRes.value.ok ? (await esriTrkRes.value.json()).features || [] : [];
         const esriCone = esriConeRes.status === 'fulfilled' && esriConeRes.value.ok ? (await esriConeRes.value.json()).features || [] : [];
 
-        [...esriObs, ...esriFcst].forEach((f) => {
+        // Keep only the latest observed position per storm from esriObs as Now (TAU=0); mark earlier ones as observed history
+        const latestObsByStorm = new Map();
+        esriObs.forEach((f) => {
           const p = f.properties || {};
           const nm = (p.STORMNAME || p.NAME || '').toUpperCase();
-          if (nm && !seenNames.has(nm)) {
-            pts.push({
-              ...f,
-              properties: {
-                ...p,
-                STORMNAME: p.STORMNAME || p.NAME || 'Tropical System',
-                STORMTYPE: p.STORMTYPE || p.CAT || 'Tropical Cyclone',
-                MAXWIND: p.MAXWIND || p.INTENSITY || null,
-                TAU: p.FCSTPRD !== undefined ? Number(p.FCSTPRD) : (p.TAU !== undefined ? Number(p.TAU) : 0),
-                DATELBL: p.DATELBL || p.ADVDATE || (p.FCSTPRD ? `+${p.FCSTPRD}h` : 'Now · Live')
-              }
-            });
+          if (!nm || seenNames.has(nm)) return;
+          const dtVal = p.DTG || p.ADVDATE || p.OBSERVED || 0;
+          const prev = latestObsByStorm.get(nm);
+          if (!prev || dtVal >= (prev.dtVal || 0)) {
+            latestObsByStorm.set(nm, { f, dtVal });
           }
+        });
+        latestObsByStorm.forEach(({ f }) => {
+          const p = f.properties || {};
+          pts.push({
+            ...f,
+            properties: {
+              ...p,
+              STORMNAME: p.STORMNAME || p.NAME || 'Tropical System',
+              STORMTYPE: p.STORMTYPE || p.CAT || 'Tropical Cyclone',
+              MAXWIND: p.MAXWIND || p.INTENSITY || null,
+              TAU: 0,
+              DATELBL: p.DATELBL || p.ADVDATE || 'Now · Live'
+            }
+          });
+        });
+        esriFcst.forEach((f) => {
+          const p = f.properties || {};
+          const nm = (p.STORMNAME || p.NAME || '').toUpperCase();
+          if (!nm || seenNames.has(nm)) return;
+          const rawTau = p.FCSTPRD ?? p.TAU ?? null;
+          const numTau = (rawTau !== null && rawTau !== '' && !Number.isNaN(Number(rawTau))) ? Number(rawTau) : null;
+          if (numTau === null || numTau <= 0) return;
+          pts.push({
+            ...f,
+            properties: {
+              ...p,
+              STORMNAME: p.STORMNAME || p.NAME || 'Tropical System',
+              STORMTYPE: p.STORMTYPE || p.CAT || 'Tropical Cyclone',
+              MAXWIND: p.MAXWIND || p.INTENSITY || null,
+              TAU: numTau,
+              DATELBL: p.DATELBL || p.ADVDATE || `+${numTau}h`
+            }
+          });
         });
         esriTrk.forEach((f) => {
           const nm = (f.properties?.STORMNAME || '').toUpperCase();
@@ -2326,7 +2384,7 @@
         // 2. Merge NASA EONET severeStorms (CORS-enabled global JTWC/NHC feed)
         if (eonetRes.status === 'fulfilled' && eonetRes.value.ok) {
           const eData = await eonetRes.value.json();
-          const cutoffMs = now.getTime() - 36 * 3600000;
+          const cutoffMs = now.getTime() - 7 * 86400000;
           (eData?.events || []).forEach((ev) => {
             const geom = Array.isArray(ev.geometry) ? ev.geometry.filter((g) => Array.isArray(g.coordinates) && g.coordinates.length >= 2) : [];
             if (!geom.length) return;
