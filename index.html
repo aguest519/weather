@@ -534,18 +534,20 @@
     </div>
   </div>
 
-  <!-- River & Creek Gauges Modal -->
+  <!-- River & Creek Gauge Detail Modal (Expanded Chart) -->
   <div id="gaugesModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-    <div class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#F4E3B7]/30 bg-[#281F00] p-5 text-[#FFF3D7] shadow-2xl">
+    <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#F4E3B7]/30 bg-[#281F00] p-5 text-[#FFF3D7] shadow-2xl">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <span class="inline-block rounded-full bg-[#00B2E9] px-2.5 py-0.5 text-[10px] font-bold text-[#362A00]">NOAA NWPS</span>
-          <h3 class="mt-1.5 text-lg font-extrabold text-[#FFF3D7]">Nearby River &amp; Creek Gauges</h3>
-          <p class="text-xs text-[#F4E3B7]/75">Live stream levels &amp; flood stages within 30 miles</p>
+          <span id="gaugeModalBadge" class="inline-block rounded-full bg-[#00B542] px-2.5 py-0.5 text-[10px] font-bold text-[#FFF3D7]">Normal</span>
+          <h3 id="gaugeModalTitle" class="mt-1.5 text-lg font-extrabold text-[#FFF3D7]">Stream Gauge</h3>
+          <p id="gaugeModalSub" class="text-xs text-[#F4E3B7]/75">--</p>
         </div>
         <button id="closeGaugesModalBtn" type="button" class="rounded-lg border border-[#F4E3B7]/25 px-2.5 py-1 text-xs font-semibold text-[#F4E3B7] hover:bg-[#362A00]">Close</button>
       </div>
-      <div id="gaugesModalList" class="mt-4 space-y-2.5"></div>
+      <div id="gaugeModalTiles" class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4"></div>
+      <div id="gaugeModalChartWrap" class="mt-4 rounded-xl border border-[#F4E3B7]/15 bg-[#362A00]/65 p-3.5"></div>
+      <div id="gaugeModalThresholds" class="mt-3 text-xs text-[#F4E3B7]/85"></div>
     </div>
   </div>
 
@@ -2201,7 +2203,8 @@
               unit: obs.primaryUnit || 'ft',
               category: cat,
               stages: null,
-              history: []
+              history: [],
+              forecast: []
             };
           })
           .filter((g) => g && g.miles <= 30)
@@ -2231,8 +2234,12 @@
               const sf = await sfRes.value.json();
               const obsData = (sf?.observed?.data || [])
                 .filter((p) => p.primary !== null && p.primary !== undefined && p.primary > -900)
-                .slice(-48);
+                .slice(-96);
               g.history = obsData.map((p) => ({ t: p.validTime, v: p.primary }));
+              const fcData = (sf?.forecast?.data || [])
+                .filter((p) => p.primary !== null && p.primary !== undefined && p.primary > -900)
+                .slice(0, 48);
+              g.forecast = fcData.map((p) => ({ t: p.validTime, v: p.primary }));
             }
           })
         );
@@ -2252,7 +2259,7 @@
         return;
       }
       sec.classList.remove('hidden');
-      grid.innerHTML = state.riverGauges.map((g) => {
+      grid.innerHTML = state.riverGauges.map((g, gIdx) => {
         const cat = (g.category === 'no_flooding' || g.category === 'not_defined')
           ? 'Normal'
           : g.category.replace(/_/g, ' ').replace(/\w/g, (c) => c.toUpperCase());
@@ -2316,11 +2323,11 @@
         }
 
         return `
-          <div class="rounded-xl border border-[#F4E3B7]/15 bg-[#362A00]/80 p-3.5 text-xs">
+          <button type="button" data-gauge-idx="${gIdx}" class="river-gauge-card w-full cursor-pointer rounded-xl border border-[#F4E3B7]/15 bg-[#362A00]/80 p-3.5 text-left text-xs transition hover:border-[#00B2E9]/70 hover:bg-[#362A00]">
             <div class="flex items-start justify-between gap-2">
               <div>
                 <div class="font-bold text-[#FFF3D7]">${g.name}</div>
-                <div class="mt-0.5 text-[11px] text-[#F4E3B7]/75">${g.lid} · ${dStr} away</div>
+                <div class="mt-0.5 text-[11px] text-[#F4E3B7]/75">${g.lid} · ${dStr} away · <span class="text-[#00B2E9]">Tap to expand</span></div>
               </div>
               <div class="text-right shrink-0">
                 <div class="text-base font-extrabold text-[#FFF3D7]">${g.primary.toFixed(2)} ${g.unit}</div>
@@ -2329,9 +2336,141 @@
             </div>
             <div class="mt-1.5 text-[11px] text-[#F4E3B7]/85">${threshHtml}</div>
             ${chartHtml}
-          </div>
+          </button>
         `;
       }).join('');
+
+      grid.querySelectorAll('.river-gauge-card').forEach((btn) => {
+        btn.addEventListener('click', () => openGaugeModal(Number(btn.dataset.gaugeIdx)));
+      });
+    }
+
+    function openGaugeModal(idx) {
+      const g = state.riverGauges?.[idx];
+      if (!g) return;
+      const cat = (g.category === 'no_flooding' || g.category === 'not_defined')
+        ? 'Normal'
+        : g.category.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      const badgeColor = (g.category === 'no_flooding' || g.category === 'not_defined')
+        ? '#00B542'
+        : g.category === 'action' ? '#FAC809' : '#FD4102';
+      const textCol = g.category === 'action' ? '#362A00' : '#FFF3D7';
+      const dStr = state.unit === 'imperial' ? `${g.miles.toFixed(1)} mi` : `${(g.miles * 1.609).toFixed(1)} km`;
+
+      const badge = document.getElementById('gaugeModalBadge');
+      badge.textContent = cat;
+      badge.style.backgroundColor = badgeColor;
+      badge.style.color = textCol;
+      document.getElementById('gaugeModalTitle').textContent = g.name;
+      document.getElementById('gaugeModalSub').textContent = `Gauge ${g.lid} · ${dStr} away`;
+
+      const hist = g.history || [];
+      const fc = g.forecast || [];
+      const vals = hist.map((p) => p.v);
+      const peakObs = vals.length ? Math.max(...vals) : g.primary;
+      let trendStr = 'Steady';
+      if (hist.length >= 4) {
+        const ref = hist[Math.max(0, hist.length - 6)].v;
+        const diff = g.primary - ref;
+        trendStr = diff >= 0.15 ? `↗ +${diff.toFixed(2)} ${g.unit}` : diff <= -0.15 ? `↘ ${diff.toFixed(2)} ${g.unit}` : '→ Steady';
+      }
+
+      const s = g.stages || {};
+      const normalTxt = s.action ? `< ${s.action} ${g.unit}` : s.minor ? `< ${s.minor} ${g.unit}` : 'Not defined';
+      const tiles = [
+        { k: 'Current Level', v: `${g.primary.toFixed(2)} ${g.unit}`, sub: 'Latest reading' },
+        { k: 'Recent Trend', v: trendStr, sub: 'Last ~6 hours' },
+        { k: '48h Peak', v: `${peakObs.toFixed(2)} ${g.unit}`, sub: 'Observed max' },
+        { k: 'Normal Range', v: normalTxt, sub: s.minor ? `Flood: ${s.minor} ${g.unit}` : 'Base flow' }
+      ];
+      document.getElementById('gaugeModalTiles').innerHTML = tiles.map((t) => `
+        <div class="rounded-xl border border-[#F4E3B7]/15 bg-[#362A00]/80 p-3">
+          <div class="text-[10px] font-semibold uppercase tracking-wider text-[#F4E3B7]/70">${t.k}</div>
+          <div class="mt-1 text-sm font-extrabold text-[#FFF3D7]">${t.v}</div>
+          <div class="mt-0.5 text-[11px] text-[#F4E3B7]/75">${t.sub}</div>
+        </div>
+      `).join('');
+
+      const chartWrap = document.getElementById('gaugeModalChartWrap');
+      const combined = [...hist.map((p) => ({ ...p, kind: 'obs' })), ...fc.map((p) => ({ ...p, kind: 'fc' }))];
+      if (combined.length < 2) {
+        chartWrap.innerHTML = '<div class="text-xs text-[#F4E3B7]/75">Detailed level history unavailable for this gauge.</div>';
+      } else {
+        const allV = combined.map((p) => p.v);
+        let minV = Math.min(...allV);
+        let maxV = Math.max(...allV);
+        if (s.action && s.action <= maxV * 2.2) maxV = Math.max(maxV, s.action);
+        if (s.minor && s.minor <= maxV * 1.8) maxV = Math.max(maxV, s.minor);
+        const span = Math.max(0.5, maxV - minV);
+        minV = Math.max(0, minV - span * 0.12);
+        maxV = maxV + span * 0.14;
+        const totalSpan = Math.max(0.6, maxV - minV);
+
+        const W = 640, H = 220, padL = 42, padR = 16, padT = 18, padB = 28;
+        const pW = W - padL - padR, pH = H - padT - padB;
+        const t0 = new Date(combined[0].t).getTime();
+        const t1 = new Date(combined[combined.length - 1].t).getTime();
+        const tSpan = Math.max(1, t1 - t0);
+        const toX = (t) => padL + ((new Date(t).getTime() - t0) / tSpan) * pW;
+        const toY = (v) => padT + pH - ((v - minV) / totalSpan) * pH;
+
+        const obsPts = hist.map((p) => `${toX(p.t).toFixed(1)},${toY(p.v).toFixed(1)}`);
+        const fcPts = fc.length && hist.length
+          ? [`${toX(hist[hist.length - 1].t).toFixed(1)},${toY(hist[hist.length - 1].v).toFixed(1)}`, ...fc.map((p) => `${toX(p.t).toFixed(1)},${toY(p.v).toFixed(1)}`)]
+          : [];
+
+        const refLines = [
+          { val: s.action, label: 'Action', color: '#FAC809' },
+          { val: s.minor, label: 'Minor Flood', color: '#FD4102' },
+          { val: s.moderate, label: 'Moderate', color: '#FF837C' }
+        ].filter((r) => r.val !== null && r.val !== undefined && r.val >= minV && r.val <= maxV)
+         .map((r) => {
+           const y = toY(r.val);
+           return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${r.color}" stroke-width="1.2" stroke-dasharray="4 4" />
+                   <text x="${W - padR - 2}" y="${(y - 4).toFixed(1)}" text-anchor="end" fill="${r.color}" font-size="10" font-weight="700">${r.label} (${r.val} ${g.unit})</text>`;
+         }).join('');
+
+        const midTime = new Date((t0 + t1) / 2);
+        const startLbl = new Date(t0).toLocaleDateString([], { month: 'short', day: 'numeric', hour: 'numeric' });
+        const endLbl = fc.length ? `Fcst ${new Date(t1).toLocaleDateString([], { weekday: 'short', hour: 'numeric' })}` : 'Now';
+
+        chartWrap.innerHTML = `
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span class="font-bold text-[#FFF3D7]">Water Level Hydrograph (${g.unit})</span>
+            <div class="flex items-center gap-3 text-[10px] text-[#F4E3B7]/85">
+              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-[#00B2E9]"></span>Observed</span>
+              ${fcPts.length ? '<span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-[#FAC809]"></span>Forecast</span>' : ''}
+            </div>
+          </div>
+          <svg viewBox="0 0 ${W} ${H}" class="h-52 w-full overflow-visible">
+            <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#F4E3B7" stroke-opacity="0.1" stroke-dasharray="3 3" />
+            <line x1="${padL}" y1="${padT + pH / 2}" x2="${W - padR}" y2="${padT + pH / 2}" stroke="#F4E3B7" stroke-opacity="0.1" stroke-dasharray="3 3" />
+            <line x1="${padL}" y1="${padT + pH}" x2="${W - padR}" y2="${padT + pH}" stroke="#F4E3B7" stroke-opacity="0.2" />
+            <text x="2" y="${padT + 4}" fill="#F4E3B7" fill-opacity="0.7" font-size="10">${maxV.toFixed(1)}</text>
+            <text x="2" y="${padT + pH / 2 + 4}" fill="#F4E3B7" fill-opacity="0.55" font-size="10">${((maxV + minV) / 2).toFixed(1)}</text>
+            <text x="2" y="${padT + pH}" fill="#F4E3B7" fill-opacity="0.7" font-size="10">${minV.toFixed(1)}</text>
+            ${refLines}
+            <polyline fill="none" stroke="#00B2E9" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="${obsPts.join(' ')}" />
+            ${fcPts.length ? `<polyline fill="none" stroke="#FAC809" stroke-width="2.4" stroke-dasharray="5 4" stroke-linecap="round" stroke-linejoin="round" points="${fcPts.join(' ')}" />` : ''}
+            <text x="${padL}" y="${H - 6}" fill="#F4E3B7" fill-opacity="0.65" font-size="10">${startLbl}</text>
+            <text x="${padL + pW / 2}" y="${H - 6}" text-anchor="middle" fill="#F4E3B7" fill-opacity="0.55" font-size="10">${midTime.toLocaleDateString([], { weekday: 'short', hour: 'numeric' })}</text>
+            <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="#F4E3B7" fill-opacity="0.65" font-size="10">${endLbl}</text>
+          </svg>
+        `;
+      }
+
+      const threshParts = [];
+      if (s.action) threshParts.push(`Action: ${s.action} ${g.unit}`);
+      if (s.minor) threshParts.push(`Minor Flood: ${s.minor} ${g.unit}`);
+      if (s.moderate) threshParts.push(`Moderate: ${s.moderate} ${g.unit}`);
+      if (s.major) threshParts.push(`Major: ${s.major} ${g.unit}`);
+      document.getElementById('gaugeModalThresholds').textContent = threshParts.length
+        ? `NWS Flood Thresholds: ${threshParts.join(' · ')}`
+        : 'NOAA has not published flood stage thresholds for this smaller creek gauge.';
+
+      const m = document.getElementById('gaugesModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
     }
 
     async function fetchNwsDiscussions(office) {
