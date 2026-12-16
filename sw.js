@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weather-shell-v1';
+const CACHE_NAME = 'weather-shell-v2';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon-180.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -21,6 +21,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/functions/')) return;
 
   if (url.pathname === '/' || url.pathname === '/index.html') {
     e.respondWith(
