@@ -2239,16 +2239,79 @@
     async function fetchAtlanticHurricanes(lat, lon) {
       state.tropicalRawData = { pts: [], trk: [], cone: [] };
       const base = 'https://mapservices.weather.noaa.gov/tropical/rest/services/tropical/NHC_tropical_weather/MapServer';
+      const now = new Date();
+      const from = new Date(now.getTime() - 3 * 86400000).toISOString().slice(0, 10);
+      const to = now.toISOString().slice(0, 10);
+      const gdacsUrl = `https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC&fromDate=${from}&toDate=${to}`;
+
       try {
-        const [ptsRes, trkRes, coneRes] = await Promise.allSettled([
+        const [ptsRes, trkRes, coneRes, cfTropRes, gdacsRes] = await Promise.allSettled([
           fetch(`${base}/6/query?where=1%3D1&outFields=*&f=geojson`),
           fetch(`${base}/7/query?where=1%3D1&outFields=*&f=geojson`),
-          fetch(`${base}/8/query?where=1%3D1&outFields=*&f=geojson`)
+          fetch(`${base}/8/query?where=1%3D1&outFields=*&f=geojson`),
+          location.protocol.startsWith('http') ? fetch('/functions/tropical') : Promise.reject('no-fn'),
+          fetch(gdacsUrl)
         ]);
 
         const pts = ptsRes.status === 'fulfilled' && ptsRes.value.ok ? (await ptsRes.value.json()).features || [] : [];
         const trk = trkRes.status === 'fulfilled' && trkRes.value.ok ? (await trkRes.value.json()).features || [] : [];
         const cone = coneRes.status === 'fulfilled' && coneRes.value.ok ? (await coneRes.value.json()).features || [] : [];
+
+        const seenNames = new Set(pts.map((f) => (f.properties?.STORMNAME || f.properties?.NAME || '').toUpperCase()).filter(Boolean));
+
+        let globalData = null;
+        if (cfTropRes.status === 'fulfilled' && cfTropRes.value.ok) {
+          const cfJson = await cfTropRes.value.json();
+          if (cfJson?.pts?.length) globalData = cfJson;
+        }
+        if (!globalData && gdacsRes.status === 'fulfilled' && gdacsRes.value.ok) {
+          const gJson = await gdacsRes.value.json();
+          const cutoff = now.getTime() - 24 * 3600000;
+          const gPts = [];
+          (gJson?.features || []).forEach((f) => {
+            const p = f.properties || {};
+            const td = p.todate ? Date.parse(p.todate) : now.getTime();
+            if (Number.isNaN(td) || td < cutoff) return;
+            const coords = f.geometry?.coordinates;
+            if (!coords || coords.length < 2) return;
+            const name = (p.name || p.eventname || 'Tropical Cyclone').replace(/-\d+$/, '');
+            const windKmh = Number(p.severitydata?.severity) || null;
+            const windKt = windKmh ? Math.round(windKmh / 1.852) : null;
+            const gLat = coords[1], gLon = coords[0];
+            let basin = 'SH';
+            if (gLat >= 0) {
+              if (gLon >= -100 && gLon <= -10) basin = 'AL';
+              else if (gLon > -140 && gLon < -100) basin = 'EP';
+              else if (gLon >= -180 && gLon <= -140) basin = 'CP';
+              else if (gLon >= 100 && gLon <= 180) basin = 'WP';
+              else if (gLon >= 40 && gLon < 100) basin = 'IO';
+            }
+            gPts.push({
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [gLon, gLat] },
+              properties: { STORMNAME: name, STORMTYPE: p.severitydata?.severitytext || 'Tropical Cyclone', MAXWIND: windKt, BASIN: basin, DATELBL: 'Now · Global Feed', TAU: 0 }
+            });
+          });
+          globalData = { pts: gPts, trk: [], cone: [] };
+        }
+
+        if (globalData) {
+          (globalData.pts || []).forEach((f) => {
+            const nm = (f.properties?.STORMNAME || '').toUpperCase();
+            if (nm && !seenNames.has(nm)) {
+              pts.push(f);
+            }
+          });
+          (globalData.trk || []).forEach((f) => {
+            const nm = (f.properties?.STORMNAME || '').toUpperCase();
+            if (!nm || !seenNames.has(nm)) trk.push(f);
+          });
+          (globalData.cone || []).forEach((f) => {
+            const nm = (f.properties?.STORMNAME || '').toUpperCase();
+            if (!nm || !seenNames.has(nm)) cone.push(f);
+          });
+        }
+
         state.tropicalRawData = { pts, trk, cone };
       } catch {}
       applyTropicalFilterAndRender(lat, lon);
