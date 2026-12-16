@@ -3131,6 +3131,9 @@
 
       document.getElementById('heroIconBox').innerHTML = renderWeatherIcon(info, 'h-9 w-9');
       document.getElementById('heroTemp').textContent = fmtTemp(now.tempC, false);
+      if (now.tempC !== null && now.tempC !== undefined) {
+        document.title = `${fmtTemp(now.tempC, false)} · ${state.locationName} — Weather`;
+      }
       document.getElementById('heroFeelsLike').textContent = `Feels like ${fmtTemp(now.feelsC)}`;
       document.getElementById('heroHighLow').textContent = today
         ? `H: ${fmtTemp(today.maxC, false)} · L: ${fmtTemp(today.minC, false)}`
@@ -4174,6 +4177,18 @@
     });
 
     document.getElementById('radarPlayBtn').addEventListener('click', toggleRadarAnimation);
+
+    // Auto-refresh every 10 minutes when visible (or on return after 10+ mins)
+    setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadWeatherForLocation(state.lat, state.lon, state.locationName);
+      }
+    }, 10 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.lastUpdated && (Date.now() - state.lastUpdated.getTime() > 10 * 60 * 1000)) {
+        loadWeatherForLocation(state.lat, state.lon, state.locationName);
+      }
+    });
 
     window.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
