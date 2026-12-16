@@ -63,9 +63,6 @@
       background: #281f00;
       font-family: 'Inter', sans-serif;
     }
-    .cloud-tile-boost {
-      filter: brightness(1.45) contrast(1.35);
-    }
   </style>
 </head>
 <body class="min-h-screen antialiased selection:bg-[#00B2E9]/30 selection:text-[#FFF3D7]">
@@ -348,17 +345,13 @@
     <section class="glass-card rounded-2xl p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div>
-          <h3 class="text-base font-bold text-[#FFF3D7]">Live Radar &amp; Cloud Cover</h3>
+          <h3 class="text-base font-bold text-[#FFF3D7]">Live Weather Radar</h3>
           <p class="text-xs text-[#F4E3B7]/80">Click or tap anywhere on the map for local consensus · Heavy cores indicate lightning zones</p>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
           <button id="toggleRadarLayerBtn" type="button" class="inline-flex items-center gap-1 rounded-xl border border-[#00B2E9]/60 bg-[#00B2E9]/20 px-2.5 py-1.5 text-xs font-semibold text-[#FFF3D7] transition">
             <i data-lucide="cloud-rain" class="h-3.5 w-3.5 text-[#00B2E9]"></i>
             <span>Radar</span>
-          </button>
-          <button id="toggleCloudLayerBtn" type="button" class="inline-flex items-center gap-1 rounded-xl border border-[#F4E3B7]/40 bg-[#F4E3B7]/15 px-2.5 py-1.5 text-xs font-semibold text-[#FFF3D7] transition">
-            <i data-lucide="cloud" class="h-3.5 w-3.5 text-[#FFF3D7]"></i>
-            <span>Clouds</span>
           </button>
           <button id="toggleWarningsLayerBtn" type="button" class="inline-flex items-center gap-1 rounded-xl border border-[#FD4102]/60 bg-[#FD4102]/20 px-2.5 py-1.5 text-xs font-semibold text-[#FFF3D7] transition">
             <i data-lucide="alert-triangle" class="h-3.5 w-3.5 text-[#FD4102]"></i>
@@ -408,7 +401,6 @@
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#FD4102]"></span> Heavy / Lightning</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#FFF3D7]"></span> Snow</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#FF837C]"></span> Ice / Mix</span>
-          <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#F4E3B7]"></span> Clouds</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-[#FD4102] bg-[#FD4102]/40"></span> Warning</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-[#FAC809] bg-[#FAC809]/40"></span> Watch</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-[#00B2E9] bg-[#00B2E9]/40"></span> Advisory</span>
@@ -688,7 +680,6 @@
       marker: null,
       clickPopup: null,
       showRadar: true,
-      showClouds: true,
       showWarnings: true,
       showStormTrack: true,
       showHurricanes: true,
@@ -712,9 +703,7 @@
       zoneCache: {},
       radarHost: 'https://tilecache.rainviewer.com',
       radarFrames: [],
-      satFrames: [],
       radarLayer: null,
-      cloudLayer: null,
       radarIndex: 0,
       radarPlaying: false,
       radarTimer: null,
@@ -1939,11 +1928,8 @@
     async function loadRadarAndCloudLayers() {
       stopRadarAnimation();
       if (state.radarLayer && state.map && state.map.hasLayer(state.radarLayer)) state.map.removeLayer(state.radarLayer);
-      if (state.cloudLayer && state.map && state.map.hasLayer(state.cloudLayer)) state.map.removeLayer(state.cloudLayer);
       state.radarLayer = null;
-      state.cloudLayer = null;
       state.radarFrames = [];
-      state.satFrames = [];
 
       let data = null;
       // Try LibreWXR first (provides both radar & satellite cloud mosaic), fallback to RainViewer
@@ -1968,23 +1954,7 @@
       const past = data.radar.past || [];
       const nowcast = data.radar.nowcast || [];
       const allRadar = [...past, ...nowcast];
-      const satFrames = [...(data.satellite?.infrared || []), ...(data.satellite?.nowcast || [])];
-
       state.radarFrames = allRadar;
-      state.satFrames = satFrames;
-
-      if (satFrames.length) {
-        state.cloudLayer = L.tileLayer(`${host}${satFrames[satFrames.length - 1].path}/256/{z}/{x}/{y}/0/0_0.png`, {
-          tileSize: 256,
-          opacity: state.showClouds ? 0.84 : 0,
-          zIndex: 5,
-          maxNativeZoom: 7,
-          maxZoom: 12,
-          updateWhenZooming: false,
-          keepBuffer: 1,
-          className: 'cloud-tile-boost'
-        }).addTo(state.map);
-      }
 
       const scrubber = document.getElementById('radarScrubber');
       if (scrubber) {
@@ -1994,9 +1964,68 @@
 
       if (allRadar.length) {
         const latestObsIdx = Math.max(0, past.length - 1);
-        state.radarLayer = L.tileLayer(`${host}${allRadar[latestObsIdx].path}/256/{z}/{x}/{y}/2/1_1.png`, {
+        const BrandRadarLayer = L.GridLayer.extend({
+          initialize: function (url, options) {
+            this._url = url;
+            L.setOptions(this, options);
+          },
+          setUrl: function (url) {
+            if (this._url === url) return this;
+            this._url = url;
+            this.redraw();
+            return this;
+          },
+          createTile: function (coords, done) {
+            const tile = document.createElement('canvas');
+            const size = this.getTileSize();
+            tile.width = size.x;
+            tile.height = size.y;
+            const ctx = tile.getContext('2d', { willReadFrequently: true });
+            const z = Math.min(coords.z, this.options.maxNativeZoom || 10);
+            const url = this._url
+              .replace('{z}', z)
+              .replace('{x}', coords.x)
+              .replace('{y}', coords.y);
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+              ctx.drawImage(img, 0, 0, size.x, size.y);
+              try {
+                const imgData = ctx.getImageData(0, 0, size.x, size.y);
+                const d = imgData.data;
+                for (let i = 0; i < d.length; i += 4) {
+                  const a = d[i + 3];
+                  if (a < 14) continue;
+                  const r = d[i], g = d[i + 1], b = d[i + 2];
+                  if (r > 195 && g > 195 && b > 195) {
+                    // Snow -> Fur (#FFF3D7)
+                    d[i] = 255; d[i + 1] = 243; d[i + 2] = 215;
+                  } else if (r > 150 && b > 120 && g < 155) {
+                    // Ice / Mix -> Rosey (#FF837C)
+                    d[i] = 255; d[i + 1] = 131; d[i + 2] = 124;
+                  } else if (r > 175 && g < 115 && b < 115) {
+                    // Heavy -> Brick (#FD4102)
+                    d[i] = 253; d[i + 1] = 65; d[i + 2] = 2;
+                  } else if (r > 160 && g > 130 && b < 120) {
+                    // Moderate -> Dandelion (#FAC809)
+                    d[i] = 250; d[i + 1] = 200; d[i + 2] = 9;
+                  } else {
+                    // Light Rain -> Sky Blue (#00B2E9)
+                    d[i] = 0; d[i + 1] = 178; d[i + 2] = 233;
+                  }
+                }
+                ctx.putImageData(imgData, 0, 0);
+              } catch {}
+              done(null, tile);
+            };
+            img.onerror = () => done(null, tile);
+            img.src = url;
+            return tile;
+          }
+        });
+        state.radarLayer = new BrandRadarLayer(`${host}${allRadar[latestObsIdx].path}/256/{z}/{x}/{y}/2/1_1.png`, {
           tileSize: 256,
-          opacity: state.showRadar ? 0.75 : 0,
+          opacity: state.showRadar ? 0.78 : 0,
           zIndex: 10,
           maxNativeZoom: 10,
           maxZoom: 12,
@@ -2006,9 +2035,8 @@
         showRadarFrame(latestObsIdx);
       }
 
-      const cloudNote = satFrames.length ? ` · ${satFrames.length} cloud frames` : '';
       const nowcastNote = nowcast.length ? ` + ${nowcast.length} future` : '';
-      document.getElementById('radarStatusNote').textContent = `Past 2h${nowcastNote} (${allRadar.length} frames)${cloudNote}`;
+      document.getElementById('radarStatusNote').textContent = `Past 2h${nowcastNote} (${allRadar.length} frames)`;
 
       scanRadarCellsAndTrack(state.lat, state.lon, host, past);
     }
@@ -2022,20 +2050,6 @@
       if (state.radarLayer._url !== radarUrl) state.radarLayer.setUrl(radarUrl);
       state.radarLayer.setOpacity(state.showRadar ? 0.75 : 0);
 
-      if (state.cloudLayer && state.satFrames.length && frame?.time) {
-        let bestIdx = 0;
-        let bestDiff = Infinity;
-        state.satFrames.forEach((sf, sIdx) => {
-          const diff = Math.abs((sf.time || 0) - frame.time);
-          if (diff < bestDiff) {
-            bestDiff = diff;
-            bestIdx = sIdx;
-          }
-        });
-        const satUrl = `${state.radarHost}${state.satFrames[bestIdx].path}/256/{z}/{x}/{y}/0/0_0.png`;
-        if (state.cloudLayer._url !== satUrl) state.cloudLayer.setUrl(satUrl);
-        state.cloudLayer.setOpacity(state.showClouds ? 0.84 : 0);
-      }
 
       const scrubber = document.getElementById('radarScrubber');
       if (scrubber) scrubber.value = String(state.radarIndex);
@@ -2051,12 +2065,8 @@
 
     function updateLayerButtons() {
       const rBtn = document.getElementById('toggleRadarLayerBtn');
-      const cBtn = document.getElementById('toggleCloudLayerBtn');
       rBtn.className = state.showRadar
         ? 'inline-flex items-center gap-1 rounded-xl border border-[#00B2E9]/60 bg-[#00B2E9]/20 px-2.5 py-1.5 text-xs font-semibold text-[#FFF3D7] transition'
-        : 'inline-flex items-center gap-1 rounded-xl border border-[#F4E3B7]/20 bg-[#281F00] px-2.5 py-1.5 text-xs font-semibold text-[#F4E3B7]/60 transition';
-      cBtn.className = state.showClouds
-        ? 'inline-flex items-center gap-1 rounded-xl border border-[#F4E3B7]/50 bg-[#F4E3B7]/20 px-2.5 py-1.5 text-xs font-semibold text-[#FFF3D7] transition'
         : 'inline-flex items-center gap-1 rounded-xl border border-[#F4E3B7]/20 bg-[#281F00] px-2.5 py-1.5 text-xs font-semibold text-[#F4E3B7]/60 transition';
       const wBtn = document.getElementById('toggleWarningsLayerBtn');
       if (wBtn) {
@@ -3852,12 +3862,6 @@
       state.showRadar = !state.showRadar;
       updateLayerButtons();
       showRadarFrame(state.radarIndex);
-    });
-
-    document.getElementById('toggleCloudLayerBtn').addEventListener('click', () => {
-      state.showClouds = !state.showClouds;
-      updateLayerButtons();
-      if (state.cloudLayer) state.cloudLayer.setOpacity(state.showClouds ? 0.84 : 0);
     });
 
     document.getElementById('toggleWarningsLayerBtn').addEventListener('click', () => {
