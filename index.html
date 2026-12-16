@@ -2236,6 +2236,16 @@
       renderHurricanes();
     }
 
+    async function fetchWithTimeout(url, ms = 4500) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), ms);
+      try {
+        return await fetch(url, { signal: ctrl.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function fetchAtlanticHurricanes(lat, lon) {
       state.tropicalRawData = { pts: [], trk: [], cone: [] };
       const base = 'https://mapservices.weather.noaa.gov/tropical/rest/services/tropical/NHC_tropical_weather/MapServer';
@@ -2247,15 +2257,15 @@
 
       try {
         const [ptsRes, trkRes, coneRes, esriObsRes, esriFcstRes, esriTrkRes, esriConeRes, cfTropRes, gdacsRes] = await Promise.allSettled([
-          fetch(`${base}/6/query?where=1%3D1&outFields=*&f=geojson`),
-          fetch(`${base}/7/query?where=1%3D1&outFields=*&f=geojson`),
-          fetch(`${base}/8/query?where=1%3D1&outFields=*&f=geojson`),
-          fetch(`${esriBase}/1/query?where=1%3D1&outFields=*&f=geojson`),
-          fetch(`${esriBase}/0/query?where=1%3D1&outFields=*&f=geojson`),
-          fetch(`${esriBase}/2/query?where=1%3D1&outFields=*&f=geojson`),
-          fetch(`${esriBase}/4/query?where=1%3D1&outFields=*&f=geojson`),
-          location.protocol.startsWith('http') ? fetch('/functions/tropical') : Promise.reject('no-fn'),
-          fetch(gdacsUrl)
+          fetchWithTimeout(`${base}/6/query?where=1%3D1&outFields=*&f=geojson`),
+          fetchWithTimeout(`${base}/7/query?where=1%3D1&outFields=*&f=geojson`),
+          fetchWithTimeout(`${base}/8/query?where=1%3D1&outFields=*&f=geojson`),
+          fetchWithTimeout(`${esriBase}/1/query?where=1%3D1&outFields=*&f=geojson`),
+          fetchWithTimeout(`${esriBase}/0/query?where=1%3D1&outFields=*&f=geojson`),
+          fetchWithTimeout(`${esriBase}/2/query?where=1%3D1&outFields=*&f=geojson`),
+          fetchWithTimeout(`${esriBase}/4/query?where=1%3D1&outFields=*&f=geojson`),
+          location.protocol.startsWith('http') ? fetchWithTimeout('/functions/tropical', 4500) : Promise.reject('no-fn'),
+          fetchWithTimeout(gdacsUrl, 4500)
         ]);
 
         const pts = ptsRes.status === 'fulfilled' && ptsRes.value.ok ? (await ptsRes.value.json()).features || [] : [];
@@ -2685,10 +2695,10 @@
       const [nwsResult] = await Promise.all([
         fetchNwsData(lat, lon, refTimes),
         fetchNationalAlertsAndZones(lat, lon),
-        fetchAtlanticHurricanes(lat, lon),
         fetchSpcOutlooks(lat, lon),
         fetchRiverGauges(lat, lon)
       ]);
+      fetchAtlanticHurricanes(lat, lon);
       state.modelsData['nws'] = nwsResult.model;
       state.nwsObservation = nwsResult.observation;
       state.nwsAlerts = nwsResult.alerts;
