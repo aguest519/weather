@@ -63,6 +63,9 @@
       background: #281f00;
       font-family: 'Inter', sans-serif;
     }
+    .cloud-tile-boost {
+      filter: brightness(1.45) contrast(1.35);
+    }
   </style>
 </head>
 <body class="min-h-screen antialiased selection:bg-[#00B2E9]/30 selection:text-[#FFF3D7]">
@@ -403,7 +406,8 @@
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#00B2E9]"></span> Rain</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#FAC809]"></span> Moderate</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#FD4102]"></span> Heavy / Lightning</span>
-          <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#FF837C]"></span> Snow / Ice</span>
+          <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#FFF3D7]"></span> Snow</span>
+          <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#FF837C]"></span> Ice / Mix</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-[#F4E3B7]"></span> Clouds</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-[#FD4102] bg-[#FD4102]/40"></span> Warning</span>
           <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm border border-[#FAC809] bg-[#FAC809]/40"></span> Watch</span>
@@ -526,11 +530,17 @@
         </div>
         <button id="closeAfdModalBtn" type="button" class="rounded-lg border border-[#F4E3B7]/25 px-2.5 py-1 text-xs font-semibold text-[#F4E3B7] hover:bg-[#362A00]">Close</button>
       </div>
-      <div class="mt-3 flex gap-2 border-b border-[#F4E3B7]/15 pb-2.5">
-        <button id="afdTabBtn" type="button" class="rounded-lg bg-[#00B2E9] px-3 py-1 text-xs font-bold text-[#362A00]">Area Forecast Discussion</button>
-        <button id="hwoTabBtn" type="button" class="rounded-lg border border-[#F4E3B7]/20 px-3 py-1 text-xs font-semibold text-[#F4E3B7] hover:text-[#FFF3D7]">Hazardous Outlook</button>
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#F4E3B7]/15 pb-2.5">
+        <div class="flex gap-2">
+          <button id="afdTabBtn" type="button" class="rounded-lg bg-[#00B2E9] px-3 py-1 text-xs font-bold text-[#362A00]">Area Forecast Discussion</button>
+          <button id="hwoTabBtn" type="button" class="rounded-lg border border-[#F4E3B7]/20 px-3 py-1 text-xs font-semibold text-[#F4E3B7] hover:text-[#FFF3D7]">Hazardous Outlook</button>
+        </div>
+        <div class="inline-flex rounded-lg border border-[#F4E3B7]/20 bg-[#362A00] p-0.5 text-[11px] font-semibold">
+          <button id="afdPlainBtn" type="button" class="rounded-md bg-[#00B542] px-2.5 py-0.5 text-[#FFF3D7]">Plain English</button>
+          <button id="afdRawBtn" type="button" class="rounded-md px-2.5 py-0.5 text-[#F4E3B7]/80 hover:text-[#FFF3D7]">Original NWS</button>
+        </div>
       </div>
-      <pre id="afdBodyText" class="mt-3 whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#FFF3D7]/90">Loading...</pre>
+      <div id="afdBodyText" class="mt-3 space-y-3 text-xs leading-relaxed text-[#FFF3D7]/90">Loading...</div>
     </div>
   </div>
 
@@ -1966,12 +1976,13 @@
       if (satFrames.length) {
         state.cloudLayer = L.tileLayer(`${host}${satFrames[satFrames.length - 1].path}/256/{z}/{x}/{y}/0/0_0.png`, {
           tileSize: 256,
-          opacity: state.showClouds ? 0.72 : 0,
+          opacity: state.showClouds ? 0.84 : 0,
           zIndex: 5,
           maxNativeZoom: 7,
           maxZoom: 12,
           updateWhenZooming: false,
-          keepBuffer: 1
+          keepBuffer: 1,
+          className: 'cloud-tile-boost'
         }).addTo(state.map);
       }
 
@@ -2023,7 +2034,7 @@
         });
         const satUrl = `${state.radarHost}${state.satFrames[bestIdx].path}/256/{z}/{x}/{y}/0/0_0.png`;
         if (state.cloudLayer._url !== satUrl) state.cloudLayer.setUrl(satUrl);
-        state.cloudLayer.setOpacity(state.showClouds ? 0.72 : 0);
+        state.cloudLayer.setOpacity(state.showClouds ? 0.84 : 0);
       }
 
       const scrubber = document.getElementById('radarScrubber');
@@ -3846,7 +3857,7 @@
     document.getElementById('toggleCloudLayerBtn').addEventListener('click', () => {
       state.showClouds = !state.showClouds;
       updateLayerButtons();
-      if (state.cloudLayer) state.cloudLayer.setOpacity(state.showClouds ? 0.72 : 0);
+      if (state.cloudLayer) state.cloudLayer.setOpacity(state.showClouds ? 0.84 : 0);
     });
 
     document.getElementById('toggleWarningsLayerBtn').addEventListener('click', () => {
@@ -3964,18 +3975,113 @@
       } catch {}
     });
 
-    function showAfdTab(which) {
+    let activeAfdTab = 'afd';
+    let activeAfdMode = 'plain';
+
+    function formatPlainEnglishNws(rawText) {
+      if (!rawText) return '<p class="text-[#F4E3B7]/75">No discussion available.</p>';
+      let txt = rawText
+        .replace(/\r/g, '')
+        .replace(/&&|\$\$/g, '')
+        .replace(/\n{3,}/g, '\n\n');
+
+      // Strip technical aviation/marine blocks if present in AFD
+      const aviIdx = txt.search(/\n\.(AVIATION|MARINE|FIRE WEATHER)\b/i);
+      if (aviIdx > 150) txt = txt.slice(0, aviIdx);
+
+      // Translate common NWS jargon into layman's terms
+      const glossary = [
+        [/\bCAA\b/gi, 'colder air moving in'],
+        [/\bWAA\b/gi, 'warmer air moving in'],
+        [/\bFROPA\b/gi, 'cold front passing through'],
+        [/\bQPF\b/gi, 'expected rain/snow totals'],
+        [/\bPWATS?\b/gi, 'atmospheric moisture'],
+        [/\bPOPS?\b/gi, 'rain chances'],
+        [/\bSHRA\b/gi, 'rain showers'],
+        [/\bTSRA\b/gi, 'thunderstorms'],
+        [/\bFZRA\b/gi, 'freezing rain'],
+        [/\bISOL\b/gi, 'isolated'],
+        [/\bSCT\b/gi, 'scattered'],
+        [/\bNMRS\b/gi, 'numerous'],
+        [/\bOVC\b/gi, 'overcast'],
+        [/\bSFC\b/gi, 'surface'],
+        [/\bBDRY\b/gi, 'weather boundary/front'],
+        [/\bCONVECTION\b/gi, 'storm activity'],
+        [/\bDIURNAL\b/gi, 'day-to-night'],
+        [/\bMIN T\b/gi, 'overnight lows'],
+        [/\bMAX T\b/gi, 'afternoon highs'],
+        [/\bTEMPS\b/gi, 'temperatures'],
+        [/\bPRECIP\b/gi, 'rain or snow'],
+        [/\b500\s?MB\b/gi, 'upper-level'],
+        [/\b850\s?MB\b/gi, 'low-level']
+      ];
+      glossary.forEach(([re, rep]) => { txt = txt.replace(re, rep); });
+
+      // Split into sections by .HEADING...
+      const parts = txt.split(/\n\.([A-Z0-9 /&-]+)\.\.\./g);
+      const sections = [];
+      if (parts.length > 1) {
+        for (let i = 1; i < parts.length; i += 2) {
+          const title = parts[i].trim().replace(/\b\w+/g, (w) => w[0] + w.slice(1).toLowerCase());
+          const body = (parts[i + 1] || '').replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+          if (body && !/^(Aviation|Marine|Climate)/i.test(title)) {
+            sections.push({ title, body });
+          }
+        }
+      }
+
+      const toReadable = (s) => {
+        // Convert ALL CAPS sentences to clean sentence case
+        if (s === s.toUpperCase()) {
+          return s.toLowerCase().replace(/(^|[.!?]\s+)([a-z])/g, (m, p1, p2) => p1 + p2.toUpperCase());
+        }
+        return s;
+      };
+
+      if (!sections.length) {
+        const clean = toReadable(txt.replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim());
+        return `<div class="rounded-xl border border-[#F4E3B7]/15 bg-[#362A00]/75 p-3.5">${clean}</div>`;
+      }
+
+      return sections.slice(0, 5).map((sec) => `
+        <div class="rounded-xl border border-[#F4E3B7]/15 bg-[#362A00]/75 p-3.5">
+          <div class="mb-1 text-[11px] font-extrabold uppercase tracking-wider text-[#00B2E9]">${sec.title}</div>
+          <p>${toReadable(sec.body)}</p>
+        </div>
+      `).join('');
+    }
+
+    function showAfdTab(which, mode) {
+      activeAfdTab = which || activeAfdTab;
+      activeAfdMode = mode || activeAfdMode;
       const afdBtn = document.getElementById('afdTabBtn');
       const hwoBtn = document.getElementById('hwoTabBtn');
+      const plainBtn = document.getElementById('afdPlainBtn');
+      const rawBtn = document.getElementById('afdRawBtn');
       const body = document.getElementById('afdBodyText');
-      if (which === 'hwo') {
-        hwoBtn.className = 'rounded-lg bg-[#00B2E9] px-3 py-1 text-xs font-bold text-[#362A00]';
-        afdBtn.className = 'rounded-lg border border-[#F4E3B7]/20 px-3 py-1 text-xs font-semibold text-[#F4E3B7] hover:text-[#FFF3D7]';
-        body.textContent = state.hwoText || 'No Hazardous Weather Outlook issued.';
+
+      afdBtn.className = activeAfdTab === 'afd'
+        ? 'rounded-lg bg-[#00B2E9] px-3 py-1 text-xs font-bold text-[#362A00]'
+        : 'rounded-lg border border-[#F4E3B7]/20 px-3 py-1 text-xs font-semibold text-[#F4E3B7] hover:text-[#FFF3D7]';
+      hwoBtn.className = activeAfdTab === 'hwo'
+        ? 'rounded-lg bg-[#00B2E9] px-3 py-1 text-xs font-bold text-[#362A00]'
+        : 'rounded-lg border border-[#F4E3B7]/20 px-3 py-1 text-xs font-semibold text-[#F4E3B7] hover:text-[#FFF3D7]';
+
+      plainBtn.className = activeAfdMode === 'plain'
+        ? 'rounded-md bg-[#00B542] px-2.5 py-0.5 text-[#FFF3D7]'
+        : 'rounded-md px-2.5 py-0.5 text-[#F4E3B7]/80 hover:text-[#FFF3D7]';
+      rawBtn.className = activeAfdMode === 'raw'
+        ? 'rounded-md bg-[#00B542] px-2.5 py-0.5 text-[#FFF3D7]'
+        : 'rounded-md px-2.5 py-0.5 text-[#F4E3B7]/80 hover:text-[#FFF3D7]';
+
+      const raw = activeAfdTab === 'hwo'
+        ? (state.hwoText || 'No Hazardous Weather Outlook issued.')
+        : (state.afdText || 'No Area Forecast Discussion available.');
+
+      if (activeAfdMode === 'plain') {
+        body.innerHTML = formatPlainEnglishNws(raw);
       } else {
-        afdBtn.className = 'rounded-lg bg-[#00B2E9] px-3 py-1 text-xs font-bold text-[#362A00]';
-        hwoBtn.className = 'rounded-lg border border-[#F4E3B7]/20 px-3 py-1 text-xs font-semibold text-[#F4E3B7] hover:text-[#FFF3D7]';
-        body.textContent = state.afdText || 'No Area Forecast Discussion available.';
+        body.innerHTML = `<pre class="whitespace-pre-wrap font-sans text-xs leading-relaxed text-[#FFF3D7]/90">${raw.replace(/</g, '&lt;')}</pre>`;
       }
     }
 
@@ -3984,13 +4090,15 @@
       document.getElementById('afdIssuedText').textContent = state.afdIssued
         ? `Issued ${new Date(state.afdIssued).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
         : 'Latest NWS Discussion';
-      showAfdTab('afd');
+      showAfdTab('afd', 'plain');
       const m = document.getElementById('afdModal');
       m.classList.remove('hidden');
       m.classList.add('flex');
     });
-    document.getElementById('afdTabBtn').addEventListener('click', () => showAfdTab('afd'));
-    document.getElementById('hwoTabBtn').addEventListener('click', () => showAfdTab('hwo'));
+    document.getElementById('afdTabBtn').addEventListener('click', () => showAfdTab('afd', activeAfdMode));
+    document.getElementById('hwoTabBtn').addEventListener('click', () => showAfdTab('hwo', activeAfdMode));
+    document.getElementById('afdPlainBtn').addEventListener('click', () => showAfdTab(activeAfdTab, 'plain'));
+    document.getElementById('afdRawBtn').addEventListener('click', () => showAfdTab(activeAfdTab, 'raw'));
     document.getElementById('closeAfdModalBtn').addEventListener('click', () => {
       const m = document.getElementById('afdModal');
       m.classList.add('hidden');
