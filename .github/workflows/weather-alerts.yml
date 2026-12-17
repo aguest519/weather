@@ -23,6 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      # Optional multi-spot format: Home:34.65,-82.20;Work:34.85,-82.39;Gaffney:35.07,-81.65
+      WEATHER_LOCATIONS: ${{ secrets.WEATHER_LOCATIONS }}
+      # Fallback single spot (used if WEATHER_LOCATIONS is empty)
       WEATHER_LAT: ${{ secrets.WEATHER_LAT }}
       WEATHER_LON: ${{ secrets.WEATHER_LON }}
       WEATHER_SITE_URL: ${{ secrets.WEATHER_SITE_URL }}
@@ -40,17 +43,38 @@ jobs:
       - name: Check NWS Alerts & Approaching Rain
         run: |
           python3 - << 'EOF'
-          import json, os, urllib.request, urllib.error
+          import json, os, urllib.request
           from datetime import datetime, timezone
 
           topic = os.environ.get("NTFY_TOPIC", "").strip()
-          lat = os.environ.get("WEATHER_LAT", "").strip()
-          lon = os.environ.get("WEATHER_LON", "").strip()
+          locs_raw = os.environ.get("WEATHER_LOCATIONS", "").strip()
+          fallback_lat = os.environ.get("WEATHER_LAT", "").strip()
+          fallback_lon = os.environ.get("WEATHER_LON", "").strip()
           site_url = os.environ.get("WEATHER_SITE_URL", "").strip()
           send_test = "${{ github.event.inputs.send_test }}" == "true"
 
-          if not topic or not lat or not lon:
-              raise SystemExit("Missing required secrets: NTFY_TOPIC, WEATHER_LAT, WEATHER_LON")
+          if not topic:
+              raise SystemExit("Missing required secret: NTFY_TOPIC")
+
+          # Parse locations list from WEATHER_LOCATIONS or fall back to single WEATHER_LAT/LON
+          locations = []
+          if locs_raw:
+              for entry in locs_raw.split(";"):
+                  entry = entry.strip()
+                  if not entry:
+                      continue
+                  if ":" in entry:
+                      name, coords = entry.split(":", 1)
+                  else:
+                      name, coords = f"Spot {len(locations) + 1}", entry
+                  parts = [p.strip() for p in coords.split(",")]
+                  if len(parts) == 2:
+                      locations.append({"name": name.strip(), "lat": parts[0], "lon": parts[1]})
+          elif fallback_lat and fallback_lon:
+              locations.append({"name": "Home", "lat": fallback_lat, "lon": fallback_lon})
+
+          if not locations:
+              raise SystemExit("Add WEATHER_LOCATIONS (e.g. Home:34.65,-82.20;Work:34.85,-82.39) or WEATHER_LAT/WEATHER_LON.")
 
           def send_ntfy(title, message, priority="default", tags="partly_sunny"):
               url = f"https://ntfy.sh/{topic}"
@@ -66,9 +90,10 @@ jobs:
                   print(f"Sent ntfy ({r.status}): {title}")
 
           if send_test:
+              names = ", ".join(loc["name"] for loc in locations)
               send_ntfy(
                   "Weather Alerts Connected",
-                  "Your approaching rain and NWS warning alerts are live.",
+                  f"Monitoring {len(locations)} spot(s): {names}.",
                   priority="default",
                   tags="white_check_mark,partly_sunny"
               )
@@ -78,83 +103,90 @@ jobs:
               with open(state_path, "r") as f:
                   state = json.load(f)
           except Exception:
-              state = {"seen_alerts": [], "last_rain_window": ""}
+              state = {"spots": {}}
 
-          seen_alerts = set(state.get("seen_alerts", []))
-          new_seen = set(seen_alerts)
+          spots_state = state.setdefault("spots", {})
           now_iso = datetime.now(timezone.utc).isoformat()
 
-          # 1. Check Official NOAA NWS Active Alerts
-          try:
-              nws_url = f"https://api.weather.gov/alerts/active?point={lat},{lon}"
-              req = urllib.request.Request(nws_url, headers={"User-Agent": "Weather-Alerts-GitHub-Action/1.0"})
-              with urllib.request.urlopen(req, timeout=15) as r:
-                  nws = json.loads(r.read().decode("utf-8"))
-              active_ids = set()
-              for feat in nws.get("features", []):
-                  aid = feat.get("id") or ""
-                  props = feat.get("properties", {})
-                  event = props.get("event", "Weather Alert")
-                  headline = props.get("headline") or props.get("description", "")[:180]
-                  severity = (props.get("severity") or "").lower()
-                  active_ids.add(aid)
-                  if aid and aid not in seen_alerts:
-                      prio = "urgent" if severity in ("extreme", "severe") or "warning" in event.lower() else "high"
-                      tags = "rotating_light,warning" if prio == "urgent" else "warning"
-                      send_ntfy(f"NWS {event}", headline, priority=prio, tags=tags)
-                      new_seen.add(aid)
-              # Keep only currently active alerts in seen list
-              new_seen = new_seen & active_ids
-          except Exception as e:
-              print("NWS check error:", e)
+          for loc in locations:
+              name = loc["name"]
+              lat = loc["lat"]
+              lon = loc["lon"]
+              st = spots_state.setdefault(name, {"seen_alerts": [], "last_rain_window": ""})
+              seen_alerts = set(st.get("seen_alerts", []))
+              new_seen = set(seen_alerts)
 
-          # 2. Check Approaching Rain (Next 2 Hours via Open-Meteo 15-min forecast)
-          try:
-              om_url = (
-                  f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-                  "&minutely_15=precipitation,precipitation_probability&forecast_minutely_15=8&timezone=auto"
-              )
-              with urllib.request.urlopen(om_url, timeout=15) as r:
-                  om = json.loads(r.read().decode("utf-8"))
-              m15 = om.get("minutely_15", {})
-              times = m15.get("time", [])
-              probs = m15.get("precipitation_probability", [])
-              mm_list = m15.get("precipitation", [])
+              # 1. Check Official NOAA NWS Active Alerts for this spot
+              try:
+                  nws_url = f"https://api.weather.gov/alerts/active?point={lat},{lon}"
+                  req = urllib.request.Request(nws_url, headers={"User-Agent": "Weather-Alerts-GitHub-Action/1.0"})
+                  with urllib.request.urlopen(req, timeout=15) as r:
+                      nws = json.loads(r.read().decode("utf-8"))
+                  active_ids = set()
+                  for feat in nws.get("features", []):
+                      aid = feat.get("id") or ""
+                      props = feat.get("properties", {})
+                      event = props.get("event", "Weather Alert")
+                      headline = props.get("headline") or props.get("description", "")[:180]
+                      severity = (props.get("severity") or "").lower()
+                      active_ids.add(aid)
+                      if aid and aid not in seen_alerts:
+                          prio = "urgent" if severity in ("extreme", "severe") or "warning" in event.lower() else "high"
+                          tags = "rotating_light,warning" if prio == "urgent" else "warning"
+                          send_ntfy(f"{name}: NWS {event}", headline, priority=prio, tags=tags)
+                          new_seen.add(aid)
+                  new_seen = new_seen & active_ids
+              except Exception as e:
+                  print(f"[{name}] NWS check error:", e)
 
-              hit_idx = None
-              max_prob = 0
-              total_mm = 0.0
-              for i, t in enumerate(times):
-                  p = probs[i] if i < len(probs) and probs[i] is not None else 0
-                  mm = mm_list[i] if i < len(mm_list) and mm_list[i] is not None else 0.0
-                  if p > max_prob:
-                      max_prob = p
-                  total_mm += mm
-                  if hit_idx is None and (p >= 50 or mm >= 0.25):
-                      hit_idx = i
+              # 2. Check Approaching Rain (Next 2 Hours via Open-Meteo 15-min forecast)
+              try:
+                  om_url = (
+                      f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+                      "&minutely_15=precipitation,precipitation_probability&forecast_minutely_15=8&timezone=auto"
+                  )
+                  with urllib.request.urlopen(om_url, timeout=15) as r:
+                      om = json.loads(r.read().decode("utf-8"))
+                  m15 = om.get("minutely_15", {})
+                  times = m15.get("time", [])
+                  probs = m15.get("precipitation_probability", [])
+                  mm_list = m15.get("precipitation", [])
 
-              if hit_idx is not None:
-                  hit_time = times[hit_idx].replace("T", " ")
-                  rain_key = times[hit_idx][:13]  # dedupe per hour block
-                  if rain_key != state.get("last_rain_window"):
-                      mins_away = hit_idx * 15
-                      when_txt = "starting now" if mins_away == 0 else f"in ~{mins_away} min"
-                      total_in = total_mm / 25.4
-                      send_ntfy(
-                          f"Rain Approaching ({when_txt})",
-                          f"Up to {max_prob}% chance of rain starting around {hit_time[-5:]} (~{total_in:.2f} in over the next 2 hrs).",
-                          priority="default",
-                          tags="cloud_with_rain"
-                      )
-                      state["last_rain_window"] = rain_key
-              else:
-                  state["last_rain_window"] = ""
-          except Exception as e:
-              print("Open-Meteo check error:", e)
+                  hit_idx = None
+                  max_prob = 0
+                  total_mm = 0.0
+                  for i, t in enumerate(times):
+                      p = probs[i] if i < len(probs) and probs[i] is not None else 0
+                      mm = mm_list[i] if i < len(mm_list) and mm_list[i] is not None else 0.0
+                      if p > max_prob:
+                          max_prob = p
+                      total_mm += mm
+                      if hit_idx is None and (p >= 50 or mm >= 0.25):
+                          hit_idx = i
 
-          state["seen_alerts"] = list(new_seen)
+                  if hit_idx is not None:
+                      hit_time = times[hit_idx].replace("T", " ")
+                      rain_key = times[hit_idx][:13]
+                      if rain_key != st.get("last_rain_window"):
+                          mins_away = hit_idx * 15
+                          when_txt = "starting now" if mins_away == 0 else f"in ~{mins_away} min"
+                          total_in = total_mm / 25.4
+                          send_ntfy(
+                              f"{name}: Rain Approaching ({when_txt})",
+                              f"Up to {max_prob}% chance of rain starting around {hit_time[-5:]} (~{total_in:.2f} in over next 2 hrs).",
+                              priority="default",
+                              tags="cloud_with_rain"
+                          )
+                          st["last_rain_window"] = rain_key
+                  else:
+                      st["last_rain_window"] = ""
+              except Exception as e:
+                  print(f"[{name}] Open-Meteo check error:", e)
+
+              st["seen_alerts"] = list(new_seen)
+
           state["updated"] = now_iso
           with open(state_path, "w") as f:
               json.dump(state, f)
-          print("Done:", state)
+          print(f"Done checking {len(locations)} spot(s).")
           EOF
