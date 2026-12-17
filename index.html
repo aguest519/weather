@@ -6172,13 +6172,46 @@
         return list;
       };
 
+      const fetchWithTimeoutPush = async (url, opts = {}, ms = 10000) => {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), ms);
+        try {
+          return await fetch(url, { ...opts, signal: ctrl.signal });
+        } finally {
+          clearTimeout(t);
+        }
+      };
+
+      const ensureServiceWorker = async (timeoutMs = 10000) => {
+        if (!('serviceWorker' in navigator)) throw new Error('Service Worker unavailable');
+        if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+          throw new Error('Open your live HTTPS site');
+        }
+        let reg = await navigator.serviceWorker.getRegistration();
+        if (!reg) {
+          reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        }
+        if (reg.active) return reg;
+        return await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('Service worker timed out — reload app')), timeoutMs)
+          )
+        ]);
+      };
+
+      // Pre-register service worker on load so it is ready before Enable Alerts is tapped
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+      }
+
       const refreshSubState = async () => {
         if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
           setUi(false, 'Add to Home Screen first');
           return;
         }
         try {
-          const reg = await navigator.serviceWorker.ready;
+          const reg = await ensureServiceWorker(5000);
           const sub = await reg.pushManager.getSubscription();
           if (sub && getWorkerBase()) setUi(true, 'Active');
           else setUi(false, 'Off');
@@ -6199,16 +6232,20 @@
           return;
         }
         try {
-          setUi(false, 'Connecting...');
+          setUi(false, 'Requesting permission...');
           const perm = await Notification.requestPermission();
           if (perm !== 'granted') {
             setUi(false, 'Permission denied');
             return;
           }
-          const keyRes = await fetch(`${base}/vapid-public-key`);
+          setUi(false, 'Fetching key...');
+          const keyRes = await fetchWithTimeoutPush(`${base}/vapid-public-key`);
+          if (!keyRes.ok) throw new Error(`Worker returned ${keyRes.status}`);
           const { publicKey } = await keyRes.json();
           if (!publicKey) throw new Error('Missing VAPID key');
-          const reg = await navigator.serviceWorker.ready;
+          setUi(false, 'Starting service worker...');
+          const reg = await ensureServiceWorker(10000);
+          setUi(false, 'Subscribing...');
           let sub = await reg.pushManager.getSubscription();
           if (!sub) {
             sub = await reg.pushManager.subscribe({
@@ -6217,50 +6254,52 @@
             });
           }
           const spots = getSpots();
-          const sRes = await fetch(`${base}/subscribe`, {
+          setUi(false, 'Saving spots...');
+          const sRes = await fetchWithTimeoutPush(`${base}/subscribe`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ subscription: sub.toJSON(), spots })
           });
-          if (!sRes.ok) throw new Error('Subscribe failed');
+          if (!sRes.ok) throw new Error(`Subscribe failed (${sRes.status})`);
           setUi(true, `Active (${spots.length} spot${spots.length === 1 ? '' : 's'})`);
         } catch (err) {
-          setUi(false, 'Setup error');
-          showToast(`Push setup error: ${err?.message || err}`);
+          const msg = err?.name === 'AbortError' ? 'Request timed out' : (err?.message || String(err));
+          setUi(false, msg.length > 28 ? 'Setup error' : msg);
+          showToast(`Push setup error: ${msg}`);
         }
       });
 
       testBtn?.addEventListener('click', async () => {
         const base = getWorkerBase();
         try {
-          const reg = await navigator.serviceWorker.ready;
+          const reg = await ensureServiceWorker(8000);
           const sub = await reg.pushManager.getSubscription();
           if (!sub) { setUi(false, 'Off'); return; }
           statusEl.textContent = 'Sending test...';
-          const res = await fetch(`${base}/test`, {
+          const res = await fetchWithTimeoutPush(`${base}/test`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ subscription: sub.toJSON() })
           });
           const data = await res.json();
           statusEl.textContent = data.ok ? 'Test sent!' : `Error (${data.status})`;
-        } catch {
-          statusEl.textContent = 'Test failed';
+        } catch (err) {
+          statusEl.textContent = err?.name === 'AbortError' ? 'Test timed out' : 'Test failed';
         }
       });
 
       disableBtn?.addEventListener('click', async () => {
         const base = getWorkerBase();
         try {
-          const reg = await navigator.serviceWorker.ready;
+          const reg = await ensureServiceWorker(5000);
           const sub = await reg.pushManager.getSubscription();
           if (sub) {
             if (base) {
-              await fetch(`${base}/unsubscribe`, {
+              await fetchWithTimeoutPush(`${base}/unsubscribe`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ endpoint: sub.endpoint })
-              }).catch(() => {});
+              }, 5000).catch(() => {});
             }
             await sub.unsubscribe();
           }
