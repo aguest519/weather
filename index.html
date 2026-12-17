@@ -770,6 +770,7 @@
       hurricaneLayerGroup: null,
       spcLayerGroup: null,
       closestStormCell: null,
+      stormTrackAnimItems: [],
       approachingStormCell: null,
       hurricaneStorms: [],
       tropicalBasin: 'ALL',
@@ -1369,13 +1370,19 @@
       if (state.marker) {
         state.marker.setLatLng([lat, lon]);
       } else {
-        state.marker = L.circleMarker([lat, lon], {
-          radius: 7,
-          fillColor: '#00B2E9',
-          color: '#FFF3D7',
-          weight: 2,
-          fillOpacity: 1
-        }).addTo(state.map);
+        const userPinIcon = L.divIcon({
+          className: '',
+          html: `<div style="position:relative;width:26px;height:32px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.55));">
+            <svg width="26" height="32" viewBox="0 0 24 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 1C5.925 1 1 5.925 1 12C1 19.5 12 29 12 29C12 29 23 19.5 23 12C23 5.925 18.075 1 12 1Z" fill="#FFF3D7" stroke="#362A00" stroke-width="2.2"/>
+              <circle cx="12" cy="11.5" r="4.5" fill="#FAC809" stroke="#362A00" stroke-width="1.8"/>
+            </svg>
+          </div>`,
+          iconSize: [26, 32],
+          iconAnchor: [13, 30],
+          popupAnchor: [0, -28]
+        });
+        state.marker = L.marker([lat, lon], { icon: userPinIcon, zIndexOffset: 1000 }).addTo(state.map);
       }
 
       loadRadarAndCloudLayers();
@@ -1635,6 +1642,7 @@
     async function scanRadarCellsAndTrack(lat, lon, host, pastFrames) {
       state.closestStormCell = null;
       state.approachingStormCell = null;
+      state.stormTrackAnimItems = [];
       if (state.stormTrackLayerGroup && state.map) {
         state.map.removeLayer(state.stormTrackLayerGroup);
       }
@@ -1713,15 +1721,24 @@
           const oy = Math.floor(ti / 3) * 32;
           for (let by = 0; by < 32; by++) {
             for (let bx = 0; bx < 32; bx++) {
-              let hits = 0;
+              let wSum = 0;
               for (let sy = 0; sy < BLOCK; sy += 2) {
                 for (let sx = 0; sx < BLOCK; sx += 2) {
                   const idx = (((by * BLOCK + sy) * 256) + (bx * BLOCK + sx)) * 4;
-                  if (pixels[idx + 3] >= 35) hits += 1;
+                  const a = pixels[idx + 3];
+                  if (a >= 35) {
+                    const r = pixels[idx], gg = pixels[idx + 1], b = pixels[idx + 2];
+                    // Heavily weight bright/convective radar cores to avoid diagonal rain-shield aperture bias
+                    let w = 1.0;
+                    if (r > 175 && gg < 115 && b < 115) w = 6.0;      // Heavy red core
+                    else if (r > 160 && gg > 130 && b < 120) w = 3.5; // Moderate yellow
+                    else if (r > 150 && b > 120 && gg < 155) w = 2.5; // Mix/pink
+                    wSum += w;
+                  }
                 }
               }
-              if (hits > 0) {
-                g[(oy + by) * GRID_N + (ox + bx)] = hits / 16;
+              if (wSum > 0) {
+                g[(oy + by) * GRID_N + (ox + bx)] = wSum / 16;
                 activeCount += 1;
               }
             }
@@ -1730,7 +1747,7 @@
         return { g, activeCount };
       }
 
-      // Compute global displacement (dx, dy) in grid cells from prevFrame -> latestFrame using normalized overlap
+      // Compute intensity-weighted global displacement with sub-pixel parabolic refinement
       let globalFlow = { dx: 0, dy: 0, valid: false };
       let prevGridObj = null, latestGridObj = null;
       if (hasPrev) {
@@ -1738,33 +1755,41 @@
         latestGridObj = buildRadarGrid(latestTiles);
         if (prevGridObj.activeCount >= 12 && latestGridObj.activeCount >= 12) {
           const P = prevGridObj.g, L = latestGridObj.g;
-          let bestScore = -1, bestDx = 0, bestDy = 0;
           const MAX_SHIFT = 10;
-          for (let dy = -MAX_SHIFT; dy <= MAX_SHIFT; dy++) {
-            for (let dx = -MAX_SHIFT; dx <= MAX_SHIFT; dx++) {
-              let dot = 0;
-              const y0 = Math.max(0, dy), y1 = Math.min(GRID_N, GRID_N + dy);
-              const x0 = Math.max(0, dx), x1 = Math.min(GRID_N, GRID_N + dx);
-              for (let y = y0; y < y1; y++) {
-                const rowL = y * GRID_N;
-                const rowP = (y - dy) * GRID_N;
-                for (let x = x0; x < x1; x++) {
-                  const lv = L[rowL + x];
-                  if (lv > 0) {
-                    const pv = P[rowP + (x - dx)];
-                    if (pv > 0) dot += lv * pv;
-                  }
+          const scoreAt = (dx, dy) => {
+            let dot = 0;
+            const y0 = Math.max(0, dy), y1 = Math.min(GRID_N, GRID_N + dy);
+            const x0 = Math.max(0, dx), x1 = Math.min(GRID_N, GRID_N + dx);
+            for (let y = y0; y < y1; y++) {
+              const rowL = y * GRID_N;
+              const rowP = (y - dy) * GRID_N;
+              for (let x = x0; x < x1; x++) {
+                const lv = L[rowL + x];
+                if (lv > 0) {
+                  const pv = P[rowP + (x - dx)];
+                  if (pv > 0) dot += lv * pv;
                 }
               }
-              if (dot > bestScore) {
-                bestScore = dot;
-                bestDx = dx;
-                bestDy = dy;
-              }
+            }
+            return dot;
+          };
+          let bestScore = -1, bestDx = 0, bestDy = 0;
+          for (let dy = -MAX_SHIFT; dy <= MAX_SHIFT; dy++) {
+            for (let dx = -MAX_SHIFT; dx <= MAX_SHIFT; dx++) {
+              const s = scoreAt(dx, dy);
+              if (s > bestScore) { bestScore = s; bestDx = dx; bestDy = dy; }
             }
           }
           if (bestScore > 0.5) {
-            globalFlow = { dx: bestDx, dy: bestDy, valid: true };
+            // Sub-pixel parabolic refinement on both axes so 0.3 cells doesn't snap to 1.0 cell
+            let fx = bestDx, fy = bestDy;
+            const sxL = scoreAt(bestDx - 1, bestDy), sxR = scoreAt(bestDx + 1, bestDy);
+            const denomX = (sxL - 2 * bestScore + sxR);
+            if (Math.abs(denomX) > 1e-6) fx += Math.max(-0.5, Math.min(0.5, 0.5 * (sxL - sxR) / denomX));
+            const syU = scoreAt(bestDx, bestDy - 1), syD = scoreAt(bestDx, bestDy + 1);
+            const denomY = (syU - 2 * bestScore + syD);
+            if (Math.abs(denomY) > 1e-6) fy += Math.max(-0.5, Math.min(0.5, 0.5 * (syU - syD) / denomY));
+            globalFlow = { dx: fx, dy: fy, valid: true };
           }
         }
       }
@@ -1801,8 +1826,8 @@
               }
             }
             if (bestLocal > 1.2) {
-              dx = dx * 0.65 + ldx * 0.35;
-              dy = dy * 0.65 + ldy * 0.35;
+              dx = dx * 0.85 + ldx * 0.15;
+              dy = dy * 0.85 + ldy * 0.15;
             }
           }
         }
@@ -1919,7 +1944,7 @@
                 cls: topCls,
                 speedMph: Math.round(motion.speedMph),
                 moveDir: motion.moveDir,
-                trackPoints: motion.trackPoints,
+                trackPoints: motion.trackPoints, rateLatPerMin: motion.rateLatPerMin, rateLonPerMin: motion.rateLonPerMin,
                 etaMins: app.etaMins,
                 approachColor: app.color,
                 sameAsClosest: false,
@@ -1959,7 +1984,7 @@
           cls: topCls,
           speedMph: Math.round(motion.speedMph),
           moveDir: motion.moveDir,
-          trackPoints: motion.trackPoints,
+          trackPoints: motion.trackPoints, rateLatPerMin: motion.rateLatPerMin, rateLonPerMin: motion.rateLonPerMin,
           isPrimary: allCells.length === 0
         });
       }
@@ -1994,6 +2019,16 @@
             weight: cell.isPrimary || isAp ? 2 : 1.5
           }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.isPrimary ? 'Closest · ' : ''}${cell.cls.type}</strong><br/>${distLabel}<br/><strong>${speedLabel}</strong></div>`);
           state.stormTrackLayerGroup.addLayer(cellMarker);
+          if (cell.trackPoints.length >= 2 && cell.rateLatPerMin !== undefined && (cell.rateLatPerMin !== 0 || cell.rateLonPerMin !== 0)) {
+            state.stormTrackAnimItems.push({
+              marker: cellMarker,
+              baseTimeSec: latestFrame.time,
+              lat: cell.lat,
+              lon: cell.lon,
+              rateLatPerMin: cell.rateLatPerMin,
+              rateLonPerMin: cell.rateLonPerMin
+            });
+          }
 
           if (cell.trackPoints.length >= 2) {
             const poly = L.polyline(cell.trackPoints.map((p) => [p.lat, p.lon]), {
@@ -3046,6 +3081,15 @@
         const isFuture = frame.time > nowSec + 120;
         const tStr = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         document.getElementById('radarTimeBadge').textContent = isFuture ? `${tStr} (Future)` : tStr;
+        if (state.stormTrackAnimItems && state.stormTrackAnimItems.length) {
+          state.stormTrackAnimItems.forEach((it) => {
+            const dtMins = Math.max(-120, Math.min(60, (frame.time - it.baseTimeSec) / 60));
+            it.marker.setLatLng([
+              it.lat + it.rateLatPerMin * dtMins,
+              it.lon + it.rateLonPerMin * dtMins
+            ]);
+          });
+        }
       }
     }
 
