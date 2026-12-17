@@ -66,6 +66,25 @@
       .radar-frame-pane, .leaflet-radar-smooth {
       will-change: opacity;
     }
+    .radar-card-fullscreen {
+      position: fixed !important;
+      inset: 0 !important;
+      z-index: 90 !important;
+      margin: 0 !important;
+      border-radius: 0 !important;
+      display: flex !important;
+      flex-direction: column !important;
+      height: 100dvh !important;
+      width: 100vw !important;
+      max-width: none !important;
+      padding: 12px !important;
+      background: #281F00 !important;
+    }
+    .radar-card-fullscreen #radarMap {
+      flex: 1 1 auto !important;
+      height: auto !important;
+      min-height: 0 !important;
+    }
   </style>
 </head>
 <body class="min-h-screen antialiased selection:bg-[#00B2E9]/30 selection:text-[#FFF3D7]">
@@ -144,56 +163,6 @@
 
     <!-- Active NWS Alerts Banner (Clickable) -->
     <section id="alertsContainer" class="hidden space-y-2"></section>
-
-    <!-- Closest Active Storm, Atlantic Hurricane Tracker & Be On The Lookout -->
-    <section id="watchOutlookSection" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      <div class="glass-card rounded-2xl p-4">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <i data-lucide="radar" class="h-4 w-4 text-[#00B2E9]"></i>
-            <h3 class="text-sm font-bold text-[#FFF3D7]">Closest Storm / Precip</h3>
-          </div>
-          <span id="closestStormBadge" class="rounded-full bg-[#281F00] px-2 py-0.5 text-[10px] font-semibold text-[#F4E3B7]">Scanning...</span>
-        </div>
-        <div id="closestStormContent" class="mt-2.5 text-xs text-[#F4E3B7]/85">Scanning live radar...</div>
-      </div>
-
-      <div class="glass-card rounded-2xl p-4">
-        <div class="flex flex-wrap items-center justify-between gap-1.5">
-          <div class="flex items-center gap-2">
-            <i data-lucide="wind" class="h-4 w-4 text-[#FF837C]"></i>
-            <h3 class="text-sm font-bold text-[#FFF3D7]">Tropical Systems</h3>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <select id="tropicalBasinSelect" aria-label="Select tropical basin" class="rounded-lg border border-[#F4E3B7]/25 bg-[#281F00] px-1.5 py-0.5 text-[10px] font-semibold text-[#FFF3D7] focus:border-[#FF837C] focus:outline-none">
-              <option value="ALL">All Basins</option>
-              <option value="AL">N. Atlantic</option>
-              <option value="EP">E. Pacific</option>
-              <option value="CP">C. Pacific</option>
-              <option value="WP">W. Pacific</option>
-              <option value="IO">Indian Ocean</option>
-              <option value="SH">S. Hemisphere</option>
-            </select>
-            <span id="hurricaneBadge" class="rounded-full bg-[#281F00] px-2 py-0.5 text-[10px] font-semibold text-[#F4E3B7]">Global Live</span>
-          </div>
-        </div>
-        <div id="hurricaneContent" class="mt-2.5 text-xs text-[#F4E3B7]/85">Checking global tropical feeds...</div>
-      </div>
-
-      <div class="glass-card rounded-2xl p-4">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <i data-lucide="eye" class="h-4 w-4 text-[#FAC809]"></i>
-            <h3 class="text-sm font-bold text-[#FFF3D7]">Be on the Lookout</h3>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <button id="openWatchdogBtn" type="button" class="rounded-full border border-[#FAC809]/40 bg-[#281F00] px-2 py-0.5 text-[10px] font-semibold text-[#FAC809] transition hover:bg-[#FAC809] hover:text-[#362A00]">Rules</button>
-            <span class="rounded-full bg-[#281F00] px-2 py-0.5 text-[10px] font-semibold text-[#F4E3B7]">Next 48h</span>
-          </div>
-        </div>
-        <div id="lookoutContent" class="mt-2.5 space-y-1.5 text-xs text-[#F4E3B7]/85">Scanning upcoming conditions...</div>
-      </div>
-    </section>
 
     <!-- Hero Consensus Card (Solid Fur #FFF3D7 with Dark Fur #F4E3B7 Tiles) -->
     <section class="hero-card rounded-2xl p-4 shadow-xl sm:p-6">
@@ -338,6 +307,72 @@
       </div>
     </section>
 
+    <!-- Closest Active Storm, Tropical Systems & Be On The Lookout (Collapsible, below hero) -->
+    <section id="watchOutlookSection" class="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
+      <div class="glass-card overflow-hidden rounded-2xl">
+        <button type="button" data-watch-toggle="closest" aria-expanded="false" class="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-[#362A00]/60">
+          <div class="flex min-w-0 items-center gap-2">
+            <i data-lucide="radar" class="h-4 w-4 shrink-0 text-[#00B2E9]"></i>
+            <h3 class="truncate text-sm font-bold text-[#FFF3D7]">Closest Storm</h3>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <span id="closestStormBadge" class="rounded-full bg-[#281F00] px-2 py-0.5 text-[10px] font-semibold text-[#F4E3B7]">Scanning...</span>
+            <svg data-watch-chev="closest" class="h-3.5 w-3.5 text-[#F4E3B7]/65 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </div>
+        </button>
+        <div id="closestStormBody" class="hidden border-t border-[#F4E3B7]/12 px-4 pb-3.5 pt-2.5">
+          <div id="closestStormContent" class="text-xs text-[#F4E3B7]/85">Scanning live radar...</div>
+        </div>
+      </div>
+
+      <div class="glass-card overflow-hidden rounded-2xl">
+        <div data-watch-toggle="tropical" role="button" tabindex="0" aria-expanded="false" class="flex w-full cursor-pointer items-center justify-between gap-1.5 px-4 py-3 text-left transition hover:bg-[#362A00]/60">
+          <div class="flex min-w-0 items-center gap-2">
+            <i data-lucide="wind" class="h-4 w-4 shrink-0 text-[#FF837C]"></i>
+            <h3 class="truncate text-sm font-bold text-[#FFF3D7]">Tropical Systems</h3>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <span id="hurricaneBadge" class="rounded-full bg-[#281F00] px-2 py-0.5 text-[10px] font-semibold text-[#F4E3B7]">Global Live</span>
+            <svg data-watch-chev="tropical" class="h-3.5 w-3.5 text-[#F4E3B7]/65 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </div>
+        </div>
+        <div id="tropicalBody" class="hidden border-t border-[#F4E3B7]/12 px-4 pb-3.5 pt-2.5">
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <span class="text-[10px] font-semibold uppercase tracking-wide text-[#F4E3B7]/65">Basin Filter</span>
+            <select id="tropicalBasinSelect" aria-label="Select tropical basin" class="rounded-lg border border-[#F4E3B7]/25 bg-[#281F00] px-1.5 py-0.5 text-[10px] font-semibold text-[#FFF3D7] focus:border-[#FF837C] focus:outline-none">
+              <option value="ALL">All Basins</option>
+              <option value="AL">N. Atlantic</option>
+              <option value="EP">E. Pacific</option>
+              <option value="CP">C. Pacific</option>
+              <option value="WP">W. Pacific</option>
+              <option value="IO">Indian Ocean</option>
+              <option value="SH">S. Hemisphere</option>
+            </select>
+          </div>
+          <div id="hurricaneContent" class="text-xs text-[#F4E3B7]/85">Checking global tropical feeds...</div>
+        </div>
+      </div>
+
+      <div class="glass-card overflow-hidden rounded-2xl">
+        <div data-watch-toggle="lookout" role="button" tabindex="0" aria-expanded="false" class="flex w-full cursor-pointer items-center justify-between gap-1.5 px-4 py-3 text-left transition hover:bg-[#362A00]/60">
+          <div class="flex min-w-0 items-center gap-2">
+            <i data-lucide="eye" class="h-4 w-4 shrink-0 text-[#FAC809]"></i>
+            <h3 class="truncate text-sm font-bold text-[#FFF3D7]">Be on the Lookout</h3>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <span class="rounded-full bg-[#281F00] px-2 py-0.5 text-[10px] font-semibold text-[#F4E3B7]">Next 48h</span>
+            <svg data-watch-chev="lookout" class="h-3.5 w-3.5 text-[#F4E3B7]/65 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </div>
+        </div>
+        <div id="lookoutBody" class="hidden border-t border-[#F4E3B7]/12 px-4 pb-3.5 pt-2.5">
+          <div class="mb-2 flex justify-end">
+            <button id="openWatchdogBtn" type="button" class="rounded-full border border-[#FAC809]/40 bg-[#281F00] px-2.5 py-0.5 text-[10px] font-semibold text-[#FAC809] transition hover:bg-[#FAC809] hover:text-[#362A00]">Edit Rules</button>
+          </div>
+          <div id="lookoutContent" class="space-y-1.5 text-xs text-[#F4E3B7]/85">Scanning upcoming conditions...</div>
+        </div>
+      </div>
+    </section>
+
     <!-- Hourly Consensus Forecast Strip (Up to 16 Days / 384 Hours) -->
     <section id="hourlySection" class="glass-card scroll-mt-28 rounded-2xl p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -356,7 +391,7 @@
     </section>
 
     <!-- Live Weather Radar & Cloud Satellite Map -->
-    <section class="glass-card rounded-2xl p-4 sm:p-5">
+    <section id="radarCard" class="glass-card rounded-2xl p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div>
           <h3 class="text-base font-bold text-[#FFF3D7]">Live Weather Radar</h3>
@@ -392,11 +427,15 @@
             <span id="radarPlayText">Play</span>
           </button>
           <span id="radarTimeBadge" class="rounded-xl border border-[#F4E3B7]/20 bg-[#281F00] px-2.5 py-1.5 font-mono text-[11px] text-[#FFF3D7]">Loading...</span>
+          <button id="radarFullscreenBtn" type="button" title="Toggle fullscreen radar" aria-label="Toggle fullscreen radar" class="inline-flex items-center gap-1 rounded-xl border border-[#F4E3B7]/25 bg-[#281F00] px-2.5 py-1.5 text-xs font-semibold text-[#FFF3D7] transition hover:border-[#00B2E9] hover:text-[#00B2E9]">
+            <i data-lucide="maximize-2" id="radarFullscreenIcon" class="h-3.5 w-3.5"></i>
+            <span id="radarFullscreenText" class="hidden sm:inline">Full</span>
+          </button>
         </div>
       </div>
 
       <!-- Explicit pixel height for Leaflet -->
-      <div id="radarMap" class="mt-3 h-[320px] w-full overflow-hidden rounded-xl border border-[#F4E3B7]/20 sm:h-[400px]"></div>
+      <div id="radarMap" class="mt-3 h-[420px] w-full overflow-hidden rounded-xl border border-[#F4E3B7]/20 sm:h-[560px]"></div>
 
       <!-- Radar Scrubber & Playback Speed -->
       <div class="mt-2.5 flex items-center gap-3 rounded-xl border border-[#F4E3B7]/15 bg-[#281F00]/85 px-3 py-2">
@@ -1661,34 +1700,125 @@
         return;
       }
 
-      const prevPts = [];
-      if (hasPrev) {
+      // Build downsampled 96x96 intensity grids (3x3 tiles of 256px, block=8px) for true 2D cross-correlation optical flow
+      const GRID_N = 96;
+      const BLOCK = 8;
+      function buildRadarGrid(tilesArr) {
+        const g = new Float32Array(GRID_N * GRID_N);
+        let activeCount = 0;
         tileCoords.forEach((t, ti) => {
-          const pixels = prevTiles[ti];
+          const pixels = tilesArr[ti];
           if (!pixels) return;
-          for (let py = 0; py < 256; py += 4) {
-            for (let px = 0; px < 256; px += 4) {
-              const idx = (py * 256 + px) * 4;
-              if (pixels[idx + 3] < 35) continue;
-              prevPts.push(tilePixelToLatLon(t.tx, t.ty, px, py, zoom));
+          const ox = (ti % 3) * 32;
+          const oy = Math.floor(ti / 3) * 32;
+          for (let by = 0; by < 32; by++) {
+            for (let bx = 0; bx < 32; bx++) {
+              let hits = 0;
+              for (let sy = 0; sy < BLOCK; sy += 2) {
+                for (let sx = 0; sx < BLOCK; sx += 2) {
+                  const idx = (((by * BLOCK + sy) * 256) + (bx * BLOCK + sx)) * 4;
+                  if (pixels[idx + 3] >= 35) hits += 1;
+                }
+              }
+              if (hits > 0) {
+                g[(oy + by) * GRID_N + (ox + bx)] = hits / 16;
+                activeCount += 1;
+              }
             }
           }
         });
+        return { g, activeCount };
       }
 
+      // Compute global displacement (dx, dy) in grid cells from prevFrame -> latestFrame using normalized overlap
+      let globalFlow = { dx: 0, dy: 0, valid: false };
+      let prevGridObj = null, latestGridObj = null;
+      if (hasPrev) {
+        prevGridObj = buildRadarGrid(prevTiles);
+        latestGridObj = buildRadarGrid(latestTiles);
+        if (prevGridObj.activeCount >= 12 && latestGridObj.activeCount >= 12) {
+          const P = prevGridObj.g, L = latestGridObj.g;
+          let bestScore = -1, bestDx = 0, bestDy = 0;
+          const MAX_SHIFT = 10;
+          for (let dy = -MAX_SHIFT; dy <= MAX_SHIFT; dy++) {
+            for (let dx = -MAX_SHIFT; dx <= MAX_SHIFT; dx++) {
+              let dot = 0;
+              const y0 = Math.max(0, dy), y1 = Math.min(GRID_N, GRID_N + dy);
+              const x0 = Math.max(0, dx), x1 = Math.min(GRID_N, GRID_N + dx);
+              for (let y = y0; y < y1; y++) {
+                const rowL = y * GRID_N;
+                const rowP = (y - dy) * GRID_N;
+                for (let x = x0; x < x1; x++) {
+                  const lv = L[rowL + x];
+                  if (lv > 0) {
+                    const pv = P[rowP + (x - dx)];
+                    if (pv > 0) dot += lv * pv;
+                  }
+                }
+              }
+              if (dot > bestScore) {
+                bestScore = dot;
+                bestDx = dx;
+                bestDy = dy;
+              }
+            }
+          }
+          if (bestScore > 0.5) {
+            globalFlow = { dx: bestDx, dy: bestDy, valid: true };
+          }
+        }
+      }
+
+      // Convert pixel-grid shift (dx, dy) at a given (cLat, cLon) into accurate synoptic speed & heading
+      const baseOriginTx = tileCoords[0].tx;
+      const baseOriginTy = tileCoords[0].ty;
       function computeClusterMotion(cLat, cLon) {
-        if (!hasPrev || prevPts.length < 4) return { speedMph: 0, moveDir: '', trackPoints: [], rateLatPerMin: 0, rateLonPerMin: 0 };
-        const nearPrev = prevPts.filter((p) => haversineMiles(cLat, cLon, p.lat, p.lon) <= 65);
-        if (nearPrev.length < 4) return { speedMph: 0, moveDir: '', trackPoints: [], rateLatPerMin: 0, rateLonPerMin: 0 };
+        if (!hasPrev || !globalFlow.valid) return { speedMph: 0, moveDir: '', trackPoints: [], rateLatPerMin: 0, rateLonPerMin: 0 };
+        let dx = globalFlow.dx, dy = globalFlow.dy;
+        // Blend with subtle local window correlation if dense enough around the cell (keeps curved bands natural without diverging!)
+        if (prevGridObj && latestGridObj) {
+          const cf = latLonToTileFrac(cLat, cLon, zoom);
+          const gx = Math.round((cf.x - baseOriginTx) * 32);
+          const gy = Math.round((cf.y - baseOriginTy) * 32);
+          if (gx >= 6 && gx < GRID_N - 6 && gy >= 6 && gy < GRID_N - 6) {
+            const P = prevGridObj.g, L = latestGridObj.g;
+            let bestLocal = -1, ldx = dx, ldy = dy;
+            for (let ody = -2; ody <= 2; ody++) {
+              for (let odx = -2; odx <= 2; odx++) {
+                const cdx = dx + odx, cdy = dy + ody;
+                let s = 0;
+                for (let wy = -7; wy <= 7; wy++) {
+                  const y = gy + wy, py = y - cdy;
+                  if (y < 0 || y >= GRID_N || py < 0 || py >= GRID_N) continue;
+                  for (let wx = -7; wx <= 7; wx++) {
+                    const x = gx + wx, px = x - cdx;
+                    if (x < 0 || x >= GRID_N || px < 0 || px >= GRID_N) continue;
+                    const lv = L[y * GRID_N + x];
+                    if (lv > 0) s += lv * P[py * GRID_N + px];
+                  }
+                }
+                if (s > bestLocal) { bestLocal = s; ldx = cdx; ldy = cdy; }
+              }
+            }
+            if (bestLocal > 1.2) {
+              dx = dx * 0.65 + ldx * 0.35;
+              dy = dy * 0.65 + ldy * 0.35;
+            }
+          }
+        }
         const dtHours = (latestFrame.time - prevFrame.time) / 3600;
-        const prevLat = nearPrev.reduce((s, p) => s + p.lat, 0) / nearPrev.length;
-        const prevLon = nearPrev.reduce((s, p) => s + p.lon, 0) / nearPrev.length;
-        const dLat = cLat - prevLat;
-        const dLon = cLon - prevLon;
-        const distMoved = haversineMiles(prevLat, prevLon, cLat, cLon);
+        if (dtHours <= 0) return { speedMph: 0, moveDir: '', trackPoints: [], rateLatPerMin: 0, rateLonPerMin: 0 };
+        const cf = latLonToTileFrac(cLat, cLon, zoom);
+        const startPt = tilePixelToLatLon(Math.floor(cf.x), Math.floor(cf.y), (cf.x % 1) * 256, (cf.y % 1) * 256, zoom);
+        const nextFx = cf.x + (dx * BLOCK) / 256;
+        const nextFy = cf.y + (dy * BLOCK) / 256;
+        const endPt = tilePixelToLatLon(Math.floor(nextFx), Math.floor(nextFy), ((nextFx % 1) + 1) % 1 * 256, ((nextFy % 1) + 1) % 1 * 256, zoom);
+        const dLat = endPt.lat - startPt.lat;
+        const dLon = endPt.lon - startPt.lon;
+        const distMoved = haversineMiles(startPt.lat, startPt.lon, endPt.lat, endPt.lon);
         const speedMph = distMoved / dtHours;
-        if (speedMph < 3 || speedMph > 90) return { speedMph: 0, moveDir: '', trackPoints: [], rateLatPerMin: 0, rateLonPerMin: 0 };
-        const moveDir = compassBearing(prevLat, prevLon, cLat, cLon);
+        if (speedMph < 2 || speedMph > 105) return { speedMph: 0, moveDir: '', trackPoints: [], rateLatPerMin: 0, rateLonPerMin: 0 };
+        const moveDir = compassBearing(startPt.lat, startPt.lon, endPt.lat, endPt.lon);
         const rateLatPerMin = dLat / (dtHours * 60);
         const rateLonPerMin = dLon / (dtHours * 60);
         const baseTime = latestFrame.time * 1000;
@@ -5858,6 +5988,64 @@
         loadWeatherForLocation(state.lat, state.lon, state.locationName);
       }
     });
+  
+    // Collapsible Watch Outlook Cards (Closest Storm, Tropical Systems, Be on the Lookout)
+    (function initWatchAccordions() {
+      const bodyMap = {
+        closest: document.getElementById('closestStormBody'),
+        tropical: document.getElementById('tropicalBody'),
+        lookout: document.getElementById('lookoutBody')
+      };
+      document.querySelectorAll('[data-watch-toggle]').forEach((hdr) => {
+        const key = hdr.dataset.watchToggle;
+        const toggleCard = () => {
+          const body = bodyMap[key];
+          const chev = document.querySelector(`[data-watch-chev="${key}"]`);
+          if (!body) return;
+          const willOpen = body.classList.contains('hidden');
+          body.classList.toggle('hidden', !willOpen);
+          hdr.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+          if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+        };
+        hdr.addEventListener('click', toggleCard);
+        hdr.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleCard();
+          }
+        });
+      });
+    })();
+
+    // Fullscreen Radar Map Toggle
+    (function initRadarFullscreen() {
+      const btn = document.getElementById('radarFullscreenBtn');
+      const card = document.getElementById('radarCard');
+      const txt = document.getElementById('radarFullscreenText');
+      const icon = document.getElementById('radarFullscreenIcon');
+      if (!btn || !card) return;
+      const setFsUi = (on) => {
+        card.classList.toggle('radar-card-fullscreen', on);
+        document.body.style.overflow = on ? 'hidden' : '';
+        if (txt) txt.textContent = on ? 'Exit' : 'Full';
+        if (icon) icon.setAttribute('data-lucide', on ? 'minimize-2' : 'maximize-2');
+        lucide.createIcons();
+        if (state.map) {
+          setTimeout(() => state.map.invalidateSize(), 60);
+          setTimeout(() => state.map.invalidateSize(), 260);
+        }
+      };
+      btn.addEventListener('click', () => {
+        const isFs = card.classList.contains('radar-card-fullscreen');
+        setFsUi(!isFs);
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && card.classList.contains('radar-card-fullscreen')) {
+          setFsUi(false);
+        }
+      });
+    })();
+
   </script>
 </body>
 </html>
