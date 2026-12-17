@@ -659,7 +659,7 @@
       <div class="mt-4 border-t border-[#F4E3B7]/15 pt-3">
         <div class="flex items-center justify-between">
           <h4 class="text-xs font-bold uppercase tracking-wider text-[#F4E3B7]/80">Model Breakdown</h4>
-          <span class="text-[11px] text-[#F4E3B7]/65">Individual sources for this hour</span>
+          <span class="text-[11px] text-[#F4E3B7]/65">Tap a model for full details</span>
         </div>
         <div id="hourModalModels" class="mt-2 space-y-1.5"></div>
       </div>
@@ -735,6 +735,26 @@
       hurricaneStorms: [],
       tropicalBasin: 'ALL',
       wearDuration: '1-2h',
+      wearOccasion: 'casual',
+      wearClosetOpen: false,
+      closetItems: [
+        { name: 'Cotton t-shirt / polo', category: 'Top', warmth: 'Light', material: 'Cotton', occasion: 'Any' },
+        { name: 'Tech / moisture-wicking tee', category: 'Top', warmth: 'Light', material: 'Synthetic/Tech', occasion: 'Casual' },
+        { name: 'Long-sleeve cotton shirt', category: 'Top', warmth: 'Mid', material: 'Cotton', occasion: 'Any' },
+        { name: 'Shorts', category: 'Bottom', warmth: 'Light', material: 'Cotton', occasion: 'Casual' },
+        { name: "Levi's 502 jeans", category: 'Bottom', warmth: 'Mid', material: 'Denim', occasion: 'Any' },
+        { name: 'Chinos / dress pants', category: 'Bottom', warmth: 'Mid', material: 'Cotton', occasion: 'Dressy' },
+        { name: '100% cotton hoodie', category: 'Layer', warmth: 'Mid', material: 'Cotton', occasion: 'Casual' },
+        { name: '50/50 cotton/poly hoodie', category: 'Layer', warmth: 'Mid', material: 'Cotton/Poly', occasion: 'Casual' },
+        { name: 'Fleece / quarter-zip', category: 'Layer', warmth: 'Mid', material: 'Fleece', occasion: 'Any' },
+        { name: 'Medium insulated jacket', category: 'Outerwear', warmth: 'Mid', material: 'Synthetic/Tech', occasion: 'Any' },
+        { name: 'Heavy winter coat', category: 'Outerwear', warmth: 'Heavy', material: 'Synthetic/Tech', occasion: 'Any' },
+        { name: 'Rain jacket / shell', category: 'Rain', warmth: 'Light', material: 'Waterproof', occasion: 'Any' },
+        { name: 'Tennis shoes (Allbirds)', category: 'Shoes', warmth: 'Light', material: 'Wool', occasion: 'Casual' },
+        { name: 'Boots', category: 'Shoes', warmth: 'Heavy', material: 'Other', occasion: 'Any' },
+        { name: 'Waterproof shoes / rain boots', category: 'Shoes', warmth: 'Mid', material: 'Waterproof', occasion: 'Any' },
+        { name: 'Beanie & gloves', category: 'Accessory', warmth: 'Heavy', material: 'Wool', occasion: 'Any' }
+      ],
       tropicalDemoMode: false,
       tropicalRawData: { pts: [], trk: [], cone: [] },
       tropicalFeedStatus: '',
@@ -785,6 +805,10 @@
       if (savedUnit === 'metric' || savedUnit === 'imperial') state.unit = savedUnit;
       const savedLocs = JSON.parse(readStorage('atmos_saved_locations') || 'null');
       if (Array.isArray(savedLocs)) state.savedLocations = savedLocs;
+      const savedClosetItems = JSON.parse(readStorage('atmos_closet_items') || 'null');
+      if (Array.isArray(savedClosetItems) && savedClosetItems.length) state.closetItems = savedClosetItems;
+      const savedOcc = readStorage('atmos_wear_occasion');
+      if (savedOcc === 'casual' || savedOcc === 'dressy') state.wearOccasion = savedOcc;
     } catch (e) {}
 
     function persistSavedLocations() {
@@ -1164,10 +1188,18 @@
           modelsForHour.push({
             id: m.id,
             name: m.name,
+            weight: m.weight,
             tempC: tVal,
+            feelsC: md.feelsC?.[idx] ?? null,
             precipProb: pProb,
             precipMm: pMm,
             windKmh: wKmh,
+            windGustKmh: md.windGustKmh?.[idx] ?? null,
+            humidity: md.humidity?.[idx] ?? null,
+            pressureHpa: md.pressureHpa?.[idx] ?? null,
+            visibilityM: md.visibilityM?.[idx] ?? null,
+            cape: md.cape?.[idx] ?? null,
+            liftedIndex: md.liftedIndex?.[idx] ?? null,
             weatherCode: wCode
           });
         });
@@ -4345,50 +4377,251 @@
       });
     }
 
-    function buildWearAdvice({ tempC, feelsLikeC, minC, windKmh, precipProb, precipMm, uv, duration, isDayModal }) {
-      const refC = feelsLikeC !== null && feelsLikeC !== undefined ? feelsLikeC : tempC;
-      const f = refC !== null && refC !== undefined ? (refC * 9 / 5 + 32) : 65;
-      const windMph = windKmh !== null && windKmh !== undefined ? windKmh * 0.621371 : 0;
-      const parts = [];
+    const CLOSET_CATEGORIES = ['Top', 'Bottom', 'Layer', 'Outerwear', 'Rain', 'Shoes', 'Accessory'];
+    const CLOSET_WARMTH = ['Light', 'Mid', 'Heavy'];
+    const CLOSET_MATERIALS = ['Cotton', 'Cotton/Poly', 'Wool', 'Fleece', 'Synthetic/Tech', 'Denim', 'Waterproof', 'Other'];
+    const CLOSET_OCCASIONS = ['Any', 'Casual', 'Dressy'];
 
-      if (f <= 32) {
-        parts.push('Heavy winter coat, warm sweater/thermal layer, gloves, and a beanie.');
-      } else if (f <= 45) {
-        parts.push('Warm insulated jacket or coat over a long-sleeve layer.');
-      } else if (f <= 57) {
-        parts.push('Medium jacket, fleece, or hoodie over a base layer.');
-      } else if (f <= 68) {
-        parts.push('Light jacket, cardigan, or long-sleeve shirt.');
-      } else if (f <= 79) {
-        parts.push('T-shirt or light breathable top with comfortable pants or shorts.');
-      } else {
-        parts.push('Light, breathable short-sleeve clothing or shorts.');
-      }
+    function pickBestClosetItem(category, opts) {
+      const items = (state.closetItems || []).filter((it) => it.category === category);
+      if (!items.length) return null;
+      const { occ, targetWarmth, preferDryMaterial, preferWetMaterial, preferWaterproof, preferBreathable, preferWindBlock } = opts;
 
-      if (precipProb >= 40 || (precipMm !== null && precipMm >= 0.5)) {
-        parts.push('Bring a waterproof rain jacket or umbrella and water-resistant shoes.');
-      }
-      if (windMph >= 18) {
-        parts.push('A wind-blocking outer layer will help with gusty winds.');
-      }
-      if (duration === '3-4h' || duration === 'all-day') {
-        if (isDayModal && tempC !== null && minC !== null && (tempC - minC) >= 8) {
-          parts.push('Pack an extra layer—temperatures will swing noticeably.');
+      let best = null;
+      let bestScore = -999;
+      items.forEach((it) => {
+        let s = 0;
+        // Occasion match
+        if (it.occasion === occ) s += 8;
+        else if (it.occasion === 'Any') s += 5;
+        else s -= 6;
+
+        // Warmth match
+        const wIdx = { Light: 0, Mid: 1, Heavy: 2 }[it.warmth] ?? 1;
+        const tIdx = { Light: 0, Mid: 1, Heavy: 2 }[targetWarmth] ?? 1;
+        s -= Math.abs(wIdx - tIdx) * 6;
+
+        // Material suitability
+        const mat = it.material || 'Other';
+        if (preferWaterproof) {
+          if (mat === 'Waterproof') s += 14;
+          else if (mat === 'Wool' || mat === 'Cotton') s -= 6;
         }
-        if (uv !== null && uv !== undefined && uv >= 5) {
-          parts.push(`Wear sunglasses and sunscreen (UV ${uv.toFixed(0)}).`);
+        if (preferWetMaterial) {
+          if (mat === 'Waterproof') s += 10;
+          else if (mat === 'Synthetic/Tech' || mat === 'Cotton/Poly' || mat === 'Fleece') s += 6;
+          else if (mat === 'Cotton') s -= 4;
         }
-      } else if (duration === '30m') {
-        parts.push('Quick trip—no need to overpack.');
+        if (preferDryMaterial) {
+          if (mat === 'Cotton') s += 5;
+          else if (mat === 'Wool') s += 4;
+          else if (mat === 'Waterproof') s -= 3;
+        }
+        if (preferBreathable) {
+          if (mat === 'Synthetic/Tech' || mat === 'Wool' || mat === 'Cotton') s += 3;
+        }
+        if (preferWindBlock) {
+          if (mat === 'Waterproof' || mat === 'Synthetic/Tech' || mat === 'Denim') s += 4;
+          else if (mat === 'Cotton') s -= 1;
+        }
+        if (s > bestScore) {
+          bestScore = s;
+          best = it;
+        }
+      });
+      return best;
+    }
+
+    function buildWearAdvice(ctx) {
+      const dur = ctx.duration || '1-2h';
+      const occ = state.wearOccasion || 'casual';
+      const occCap = occ === 'dressy' ? 'Dressy' : 'Casual';
+      const winHrs = dur === '30m' ? 1 : (dur === '1-2h' ? 2 : (dur === '3-4h' ? 4 : 12));
+      const allHourly = state.consensus?.hourly || [];
+      let windowSlice = [];
+      if (Array.isArray(ctx.hourlySlice) && ctx.hourlySlice.length) {
+        windowSlice = ctx.hourlySlice.slice(0, winHrs);
+      } else if (typeof ctx.startHourIdx === 'number' && allHourly.length) {
+        windowSlice = allHourly.slice(ctx.startHourIdx, ctx.startHourIdx + winHrs);
       }
 
-      return parts.join(' ');
+      const toF = (tempC) => (tempC !== null && tempC !== undefined) ? (tempC * 9 / 5 + 32) : null;
+      const fmtClock = (iso) => {
+        try { return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00 ', ' '); }
+        catch { return ''; }
+      };
+
+      let startF = toF(ctx.feelsLikeC ?? ctx.tempC) ?? 65;
+      let minF = toF(ctx.minC) ?? startF;
+      let maxWindMph = (ctx.windKmh ?? 0) * 0.621371;
+      let maxHumidity = 50;
+      let maxUv = ctx.uv ?? 0;
+
+      let rainStartEntry = null;
+      let rainOffsetHrs = 0;
+      let maxRainProb = ctx.precipProb ?? 0;
+      let totalRainMm = ctx.precipMm ?? 0;
+      let wetHoursCount = 0;
+      let endTimeLabel = '';
+
+      if (windowSlice.length) {
+        const refTemps = windowSlice.map((h) => toF(h.feelsC ?? h.tempC)).filter((v) => v !== null);
+        if (refTemps.length) {
+          startF = refTemps[0];
+          minF = Math.min(...refTemps);
+        }
+        maxWindMph = Math.max(...windowSlice.map((h) => (Math.max(h.windKmh || 0, (h.windGustKmh || 0) * 0.8)) * 0.621371));
+        const hums = windowSlice.map((h) => h.humidity).filter((v) => v !== null && v !== undefined);
+        if (hums.length) maxHumidity = Math.max(...hums);
+        const uvs = windowSlice.map((h) => state.airQuality?.hourly?.[h.time]?.uv_index).filter((v) => v !== null && v !== undefined);
+        if (uvs.length) maxUv = Math.max(...uvs);
+
+        maxRainProb = 0;
+        totalRainMm = 0;
+        wetHoursCount = 0;
+        windowSlice.forEach((h, i) => {
+          const p = h.precipProb ?? 0;
+          const mm = h.precipMm ?? 0;
+          if (p > maxRainProb) maxRainProb = p;
+          totalRainMm += mm;
+          const isWet = p >= 40 || mm >= 0.35;
+          if (isWet) {
+            wetHoursCount += 1;
+            if (!rainStartEntry) {
+              rainStartEntry = h;
+              rainOffsetHrs = i;
+            }
+          }
+        });
+        endTimeLabel = fmtClock(windowSlice[windowSlice.length - 1].time);
+      } else if (maxRainProb >= 40 || totalRainMm >= 0.5) {
+        rainStartEntry = { time: null, precipProb: maxRainProb };
+        rainOffsetHrs = 0;
+      }
+
+      const startLabel = windowSlice.length ? fmtClock(windowSlice[0].time) : (ctx.isDayModal ? 'Today' : '');
+      const windowTag = windowSlice.length > 1
+        ? `${startLabel} – ${endTimeLabel}`
+        : (startLabel ? `Around ${startLabel}` : 'This timeframe');
+
+      const effectiveMinF = dur === '30m' ? startF : minF;
+      const tempDrop = Math.round(startF - minF);
+      const isCoolDrop = dur !== '30m' && tempDrop >= 8;
+      const isWashout = totalRainMm >= 2.5 || (maxRainProb >= 65 && wetHoursCount >= 2);
+      const isDampOrHumid = !!rainStartEntry || (maxHumidity >= 78 && startF >= 62);
+      const isWindy = maxWindMph >= 16;
+
+      const matOptsBase = {
+        occ: occCap,
+        preferDryMaterial: !isDampOrHumid && !isWindy,
+        preferWetMaterial: isDampOrHumid,
+        preferWaterproof: false,
+        preferBreathable: startF >= 70,
+        preferWindBlock: isWindy
+      };
+
+      const items = [];
+      const notes = [];
+
+      // Quick <30m walk in mild-cool ~46-58F dry weather: hoodie + shorts + tennis shoes!
+      const isQuickMildWalk = dur === '30m' && occ === 'casual' && startF >= 46 && startF <= 62 && !isWashout;
+
+      // 1. Top (skip standalone top line only if quick mild walk suggests throwing a hoodie straight on)
+      const topWarmth = startF >= 70 ? 'Light' : 'Mid';
+      const topItem = pickBestClosetItem('Top', { ...matOptsBase, targetWarmth: topWarmth });
+      if (!isQuickMildWalk) {
+        if (topItem) items.push({ label: 'Top', text: topItem.name, mat: topItem.material });
+      }
+
+      // 2. Bottom
+      let bottomWarmth = 'Mid';
+      if (occ === 'casual') {
+        if (isQuickMildWalk || (effectiveMinF >= 74 && !isCoolDrop)) bottomWarmth = 'Light';
+      }
+      const bottomItem = pickBestClosetItem('Bottom', { ...matOptsBase, targetWarmth: bottomWarmth });
+      if (bottomItem) {
+        let bText = bottomItem.name;
+        if (occ === 'casual' && startF >= 74 && isCoolDrop && dur === '3-4h') {
+          const jeansAlt = pickBestClosetItem('Bottom', { ...matOptsBase, targetWarmth: 'Mid' });
+          if (jeansAlt && jeansAlt.name !== bottomItem.name) bText = `${bottomItem.name} (or ${jeansAlt.name} if it cools off)`;
+        }
+        items.push({ label: 'Bottom', text: bText, mat: bottomItem.material });
+      }
+
+      // 3. Layer / Outerwear
+      if (effectiveMinF <= 34) {
+        const heavyOut = pickBestClosetItem('Outerwear', { ...matOptsBase, targetWarmth: 'Heavy' });
+        const midLayer = pickBestClosetItem('Layer', { ...matOptsBase, targetWarmth: 'Mid' });
+        if (heavyOut) items.push({ label: 'Outerwear', text: heavyOut.name, mat: heavyOut.material });
+        if (dur !== '30m' && midLayer) items.push({ label: 'Layer', text: midLayer.name, mat: midLayer.material });
+        const acc = pickBestClosetItem('Accessory', { ...matOptsBase, targetWarmth: 'Heavy' });
+        if (dur !== '30m' && acc) items.push({ label: 'Extras', text: acc.name, mat: acc.material });
+      } else if (effectiveMinF <= 45) {
+        const outItem = pickBestClosetItem('Outerwear', { ...matOptsBase, targetWarmth: 'Mid' });
+        const lyrItem = pickBestClosetItem('Layer', { ...matOptsBase, targetWarmth: 'Mid' });
+        if (outItem) items.push({ label: 'Outerwear', text: outItem.name, mat: outItem.material });
+        if (dur !== '30m' && lyrItem) items.push({ label: 'Layer', text: lyrItem.name, mat: lyrItem.material });
+      } else if (isQuickMildWalk || effectiveMinF <= 62 || isCoolDrop) {
+        const lyrItem = pickBestClosetItem('Layer', { ...matOptsBase, targetWarmth: 'Mid' });
+        if (lyrItem) {
+          const lyrText = isCoolDrop && effectiveMinF > 62
+            ? `Pack ${lyrItem.name} (drops ${Math.round(startF)}° → ${Math.round(minF)}°)`
+            : lyrItem.name;
+          items.push({ label: 'Layer', text: lyrText, mat: lyrItem.material });
+          // Material comparison note when user has both Cotton and Cotton/Poly in the same category
+          const altLayers = (state.closetItems || []).filter((x) => x.category === 'Layer' && x.name !== lyrItem.name);
+          if (lyrItem.material === 'Cotton' && altLayers.some((x) => x.material === 'Cotton/Poly') && !isDampOrHumid) {
+            notes.push('Cool & dry: 100% cotton feels softer/cozier than a 50/50 blend.');
+          } else if ((lyrItem.material === 'Cotton/Poly' || lyrItem.material === 'Synthetic/Tech') && altLayers.some((x) => x.material === 'Cotton') && isDampOrHumid) {
+            notes.push('Damp/humid: poly blend resists moisture and dries faster than 100% cotton.');
+          }
+        }
+      }
+
+      // 4. Rain gear — ONLY if rain actually falls inside the selected window
+      if (rainStartEntry) {
+        const rainItem = pickBestClosetItem('Rain', { ...matOptsBase, targetWarmth: 'Light', preferWaterproof: true });
+        const whenStr = rainStartEntry.time
+          ? (rainOffsetHrs === 0 ? 'during this hour' : `after ~${rainOffsetHrs} hr${rainOffsetHrs > 1 ? 's' : ''} (~${fmtClock(rainStartEntry.time)})`)
+          : 'today';
+        const pctStr = Math.round(maxRainProb) > 0 ? `, ${Math.round(maxRainProb)}%` : '';
+        items.push({
+          label: 'Rain',
+          text: `${rainItem ? rainItem.name : 'Rain jacket'} — ${isWashout ? 'heavy rain' : 'rain'} ${whenStr}${pctStr}`,
+          mat: rainItem?.material || 'Waterproof'
+        });
+      }
+
+      // 5. Shoes
+      const shoeItem = pickBestClosetItem('Shoes', {
+        ...matOptsBase,
+        targetWarmth: isQuickMildWalk ? 'Light' : (effectiveMinF <= 45 ? 'Heavy' : 'Light'),
+        preferWaterproof: isWashout,
+        preferWetMaterial: !!rainStartEntry
+      });
+      if (shoeItem) items.push({ label: 'Shoes', text: shoeItem.name, mat: shoeItem.material });
+
+      // 6. Extra contextual notes
+      if (isQuickMildWalk && !rainStartEntry) {
+        notes.push('Quick trip (<30m) — hoodie, shorts & tennis shoes keep it simple.');
+      } else if (dur === '30m' && !rainStartEntry) {
+        notes.push('Quick trip (<30m) — skip extra layers.');
+      }
+      if (isWindy) {
+        notes.push(`Breezy (${Math.round(maxWindMph)} mph) — tighter-weave/synthetic outer layer blocks wind better.`);
+      }
+      if (dur !== '30m' && maxUv >= 5) {
+        notes.push(`UV ${Math.round(maxUv)} — sunglasses & sunscreen.`);
+      }
+
+      return { windowTag, items, notes, hasRain: !!rainStartEntry, isWashout };
     }
 
     function renderWearBox(containerId, data, onDurationChange) {
       const wrap = document.getElementById(containerId);
       if (!wrap) return;
       const dur = state.wearDuration || '1-2h';
+      const occ = state.wearOccasion || 'casual';
       const opts = [
         { id: '30m', label: '< 30m' },
         { id: '1-2h', label: '1–2 hrs' },
@@ -4396,23 +4629,122 @@
         { id: 'all-day', label: 'All Day' }
       ];
       const advice = buildWearAdvice({ ...data, duration: dur });
+
       wrap.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#F4E3B7]/85">
             <i data-lucide="shirt" class="h-3.5 w-3.5 text-[#FAC809]"></i>
             <span>What Should You Wear?</span>
+            <span class="rounded bg-[#281F00] px-1.5 py-0.5 font-mono text-[10px] font-semibold normal-case text-[#00B2E9]">${advice.windowTag}</span>
           </div>
-          <div class="inline-flex rounded-lg border border-[#F4E3B7]/20 bg-[#281F00] p-0.5 text-[10px] font-semibold">
-            ${opts.map((o) => `
-              <button type="button" data-wear-dur="${o.id}" class="rounded-md px-2 py-0.5 transition ${dur === o.id ? 'bg-[#FAC809] text-[#362A00] font-bold' : 'text-[#F4E3B7]/80 hover:text-[#FFF3D7]'}">${o.label}</button>
-            `).join('')}
+          <div class="flex flex-wrap items-center gap-1.5">
+            <div class="inline-flex rounded-lg border border-[#F4E3B7]/20 bg-[#281F00] p-0.5 text-[10px] font-semibold">
+              <button type="button" data-wear-occ="casual" class="rounded-md px-2 py-0.5 transition ${occ === 'casual' ? 'bg-[#00B2E9] text-[#362A00] font-bold' : 'text-[#F4E3B7]/80 hover:text-[#FFF3D7]'}">Casual</button>
+              <button type="button" data-wear-occ="dressy" class="rounded-md px-2 py-0.5 transition ${occ === 'dressy' ? 'bg-[#00B2E9] text-[#362A00] font-bold' : 'text-[#F4E3B7]/80 hover:text-[#FFF3D7]'}">Dressy</button>
+            </div>
+            <div class="inline-flex rounded-lg border border-[#F4E3B7]/20 bg-[#281F00] p-0.5 text-[10px] font-semibold">
+              ${opts.map((o) => `
+                <button type="button" data-wear-dur="${o.id}" class="rounded-md px-2 py-0.5 transition ${dur === o.id ? 'bg-[#FAC809] text-[#362A00] font-bold' : 'text-[#F4E3B7]/80 hover:text-[#FFF3D7]'}">${o.label}</button>
+              `).join('')}
+            </div>
           </div>
         </div>
-        <p class="mt-2 text-xs leading-relaxed text-[#FFF3D7]">${advice}</p>
+
+        <div class="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          ${advice.items.map((it) => `
+            <div class="flex items-center justify-between gap-2 rounded-lg border ${it.label === 'Rain' ? 'border-[#00B2E9]/50 bg-[#00B2E9]/10' : 'border-[#F4E3B7]/12 bg-[#281F00]/65'} px-2.5 py-1.5 text-xs">
+              <div>
+                <span class="text-[10px] font-bold uppercase tracking-wide ${it.label === 'Rain' ? 'text-[#00B2E9]' : 'text-[#FAC809]'}">${it.label}:</span>
+                <span class="ml-1 text-[#FFF3D7]">${it.text}</span>
+              </div>
+              ${it.mat && it.mat !== 'Other' ? `<span class="shrink-0 rounded bg-[#362A00] px-1.5 py-0.5 text-[9px] font-semibold text-[#F4E3B7]/75">${it.mat}</span>` : ''}
+            </div>
+          `).join('')}
+        </div>
+
+        ${advice.notes.length ? `<div class="mt-2 text-[11px] leading-relaxed text-[#F4E3B7]/85">${advice.notes.join(' · ')}</div>` : ''}
+
+        <div class="mt-2 flex items-center justify-between border-t border-[#F4E3B7]/12 pt-2">
+          <span class="text-[10px] text-[#F4E3B7]/60">${advice.hasRain ? 'Rain inside this window' : 'Dry inside this window'} · ${(state.closetItems || []).length} closet items</span>
+          <button type="button" data-toggle-closet class="text-[10px] font-semibold text-[#FAC809] hover:underline">
+            ${state.wearClosetOpen ? 'Hide My Closet' : 'Edit My Closet'}
+          </button>
+        </div>
+
+        ${state.wearClosetOpen ? `
+          <div class="mt-2.5 rounded-lg border border-[#F4E3B7]/20 bg-[#281F00] p-2.5">
+            <div class="mb-2 text-[10px] font-semibold uppercase tracking-wider text-[#F4E3B7]/75">Add Item to Your Closet</div>
+            <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+              <input id="newClosetName" type="text" placeholder="e.g. 100% cotton hoodie" class="col-span-2 rounded border border-[#F4E3B7]/20 bg-[#362A00] px-2 py-1 text-[11px] text-[#FFF3D7] placeholder-[#F4E3B7]/40 focus:border-[#FAC809] focus:outline-none sm:col-span-2" />
+              <select id="newClosetCat" class="rounded border border-[#F4E3B7]/20 bg-[#362A00] px-1.5 py-1 text-[11px] text-[#FFF3D7]">
+                ${CLOSET_CATEGORIES.map((k) => `<option value="${k}">${k}</option>`).join('')}
+              </select>
+              <select id="newClosetMat" class="rounded border border-[#F4E3B7]/20 bg-[#362A00] px-1.5 py-1 text-[11px] text-[#FFF3D7]">
+                ${CLOSET_MATERIALS.map((k) => `<option value="${k}">${k}</option>`).join('')}
+              </select>
+              <button type="button" data-add-closet-item class="rounded bg-[#FAC809] px-2 py-1 text-[11px] font-bold text-[#362A00] hover:opacity-90">+ Add</button>
+            </div>
+            <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-[#F4E3B7]/75">
+              <label class="inline-flex items-center gap-1">Warmth:
+                <select id="newClosetWarmth" class="rounded border border-[#F4E3B7]/20 bg-[#362A00] px-1 py-0.5 text-[10px] text-[#FFF3D7]">
+                  ${CLOSET_WARMTH.map((k) => `<option value="${k}" ${k === 'Mid' ? 'selected' : ''}>${k}</option>`).join('')}
+                </select>
+              </label>
+              <label class="inline-flex items-center gap-1">Occasion:
+                <select id="newClosetOcc" class="rounded border border-[#F4E3B7]/20 bg-[#362A00] px-1 py-0.5 text-[10px] text-[#FFF3D7]">
+                  ${CLOSET_OCCASIONS.map((k) => `<option value="${k}">${k}</option>`).join('')}
+                </select>
+              </label>
+            </div>
+
+            <div class="mt-2.5 max-h-44 space-y-1 overflow-y-auto border-t border-[#F4E3B7]/12 pt-2">
+              ${(state.closetItems || []).map((it, idx) => `
+                <div class="flex items-center justify-between gap-2 rounded bg-[#362A00]/80 px-2 py-1 text-[11px]">
+                  <div class="min-w-0 truncate">
+                    <span class="font-semibold text-[#FFF3D7]">${it.name}</span>
+                    <span class="ml-1 text-[9px] text-[#F4E3B7]/65">${it.category} · ${it.warmth} · ${it.material} · ${it.occasion}</span>
+                  </div>
+                  <button type="button" data-del-closet-idx="${idx}" title="Remove item" class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold text-[#FF837C] hover:bg-[#281F00]">×</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
       `;
+
       wrap.querySelectorAll('[data-wear-dur]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.wearDuration = btn.dataset.wearDur;
+          onDurationChange();
+        });
+      });
+      wrap.querySelectorAll('[data-wear-occ]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.wearOccasion = btn.dataset.wearOcc;
+          writeStorage('atmos_wear_occasion', state.wearOccasion);
+          onDurationChange();
+        });
+      });
+      wrap.querySelector('[data-toggle-closet]')?.addEventListener('click', () => {
+        state.wearClosetOpen = !state.wearClosetOpen;
+        onDurationChange();
+      });
+      wrap.querySelector('[data-add-closet-item]')?.addEventListener('click', () => {
+        const name = (wrap.querySelector('#newClosetName')?.value || '').trim();
+        if (!name) return;
+        const category = wrap.querySelector('#newClosetCat')?.value || 'Layer';
+        const material = wrap.querySelector('#newClosetMat')?.value || 'Cotton';
+        const warmth = wrap.querySelector('#newClosetWarmth')?.value || 'Mid';
+        const occasion = wrap.querySelector('#newClosetOcc')?.value || 'Any';
+        state.closetItems.unshift({ name, category, warmth, material, occasion });
+        writeStorage('atmos_closet_items', JSON.stringify(state.closetItems));
+        onDurationChange();
+      });
+      wrap.querySelectorAll('[data-del-closet-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.dataset.delClosetIdx);
+          state.closetItems.splice(i, 1);
+          writeStorage('atmos_closet_items', JSON.stringify(state.closetItems));
           onDurationChange();
         });
       });
@@ -4477,35 +4809,101 @@
 
       const modelsEl = document.getElementById('hourModalModels');
       const mList = h.models || [];
+      const MODEL_NOTES = {
+        ecmwf_ifs025: 'European Centre (global benchmark)',
+        nws: 'Official US National Weather Service',
+        icon_seamless: 'German Weather Service (DWD)',
+        ukmo_seamless: 'UK Met Office global model',
+        gfs_seamless: 'NOAA US global model',
+        gem_seamless: 'Environment Canada global model',
+        meteofrance_seamless: 'Météo-France (ARPEGE/AROME)',
+        jma_seamless: 'Japan Meteorological Agency'
+      };
       if (!mList.length) {
         modelsEl.innerHTML = '<div class="text-xs text-[#F4E3B7]/75">Per-model detail unavailable for this hour.</div>';
       } else {
-        modelsEl.innerHTML = mList.map((m) => {
+        modelsEl.innerHTML = mList.map((m, mi) => {
           const mInfo = wmoToInfo(m.weatherCode, h.isDay);
+          const mDewC = calcDewPointC(m.tempC, m.humidity);
+          const mPress = m.pressureHpa !== null && m.pressureHpa !== undefined
+            ? (state.unit === 'imperial' ? `${(m.pressureHpa * 0.02953).toFixed(2)} inHg` : `${Math.round(m.pressureHpa)} hPa`)
+            : null;
+          const mVis = m.visibilityM !== null && m.visibilityM !== undefined
+            ? (state.unit === 'imperial' ? `${(m.visibilityM / 1609.34).toFixed(1)} mi` : `${(m.visibilityM / 1000).toFixed(1)} km`)
+            : null;
+          let diffStr = '';
+          if (m.tempC !== null && h.tempC !== null) {
+            const diffC = m.tempC - h.tempC;
+            const diffVal = Math.round(state.unit === 'imperial' ? diffC * 9 / 5 : diffC);
+            if (diffVal === 0) diffStr = 'On consensus';
+            else diffStr = `${diffVal > 0 ? '+' : ''}${diffVal}° vs consensus`;
+          }
+          const stats = [];
+          if (m.feelsC !== null) stats.push({ k: 'Feels Like', v: fmtTemp(m.feelsC, false) });
+          if (m.windGustKmh !== null) stats.push({ k: 'Wind Gusts', v: fmtWind(m.windGustKmh) });
+          if (m.humidity !== null) stats.push({ k: 'Humidity', v: `${Math.round(m.humidity)}%${mDewC !== null ? ' (DP ' + fmtTemp(mDewC, false) + ')' : ''}` });
+          if (mPress) stats.push({ k: 'Pressure', v: mPress });
+          if (mVis) stats.push({ k: 'Visibility', v: mVis });
+          if (m.cape !== null && m.cape > 0) stats.push({ k: 'CAPE', v: `${Math.round(m.cape)} J/kg` });
+          if (m.liftedIndex !== null) stats.push({ k: 'Lifted Idx', v: m.liftedIndex.toFixed(1) });
+          const note = MODEL_NOTES[m.id] || 'Forecast model';
+          const weightStr = m.weight ? `${m.weight.toFixed(2)}× weight` : '';
           return `
-            <div class="flex items-center justify-between gap-2 rounded-lg border border-[#F4E3B7]/10 bg-[#362A00]/75 px-3 py-2 text-xs">
-              <div class="flex items-center gap-2 min-w-[125px]">
-                ${renderWeatherIcon(mInfo, 'h-4 w-4')}
-                <span class="font-semibold text-[#FFF3D7]">${m.name}</span>
-              </div>
-              <div class="flex items-center gap-3 text-[11px]">
-                <span class="font-bold text-[#FFF3D7]">${fmtTemp(m.tempC, false)}</span>
-                <span class="text-[#00B2E9]">${m.precipProb !== null ? Math.round(m.precipProb) + '%' : '--'} (${fmtPrecip(m.precipMm)})</span>
-                <span class="hidden sm:inline text-[#F4E3B7]/80">${fmtWind(m.windKmh)}</span>
+            <div class="overflow-hidden rounded-lg border border-[#F4E3B7]/12 bg-[#362A00]/75 transition">
+              <button type="button" data-model-row-idx="${mi}" aria-expanded="false" class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[#362A00]">
+                <div class="flex items-center gap-2 min-w-[125px]">
+                  ${renderWeatherIcon(mInfo, 'h-4 w-4 shrink-0')}
+                  <span class="font-semibold text-[#FFF3D7]">${m.name}</span>
+                </div>
+                <div class="flex items-center gap-2.5 text-[11px]">
+                  <span class="font-bold text-[#FFF3D7]">${fmtTemp(m.tempC, false)}</span>
+                  <span class="text-[#00B2E9]">${m.precipProb !== null ? Math.round(m.precipProb) + '%' : '--'} (${fmtPrecip(m.precipMm)})</span>
+                  <span class="hidden sm:inline text-[#F4E3B7]/80">${fmtWind(m.windKmh)}</span>
+                  <svg data-model-chev="${mi}" class="h-3.5 w-3.5 shrink-0 text-[#F4E3B7]/60 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+              </button>
+              <div data-model-detail="${mi}" class="hidden border-t border-[#F4E3B7]/12 bg-[#281F00]/70 px-3 py-2.5 text-[11px]">
+                <div class="flex flex-wrap items-center justify-between gap-1 text-[#F4E3B7]/80">
+                  <span><strong class="text-[#FFF3D7]">${mInfo.label}</strong> · ${note}</span>
+                  <span class="font-mono text-[10px] text-[#FAC809]">${[diffStr, weightStr].filter(Boolean).join(' · ')}</span>
+                </div>
+                ${stats.length ? `
+                  <div class="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    ${stats.map((s) => `
+                      <div class="rounded-md border border-[#F4E3B7]/10 bg-[#362A00]/65 px-2 py-1">
+                        <div class="text-[9px] font-semibold uppercase tracking-wide text-[#F4E3B7]/60">${s.k}</div>
+                        <div class="font-bold text-[#FFF3D7]">${s.v}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : '<div class="mt-1.5 text-[#F4E3B7]/60">No additional hourly fields reported by this source.</div>'}
               </div>
             </div>
           `;
         }).join('');
+        modelsEl.querySelectorAll('[data-model-row-idx]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idxStr = btn.dataset.modelRowIdx;
+            const detail = modelsEl.querySelector(`[data-model-detail="${idxStr}"]`);
+            const chev = modelsEl.querySelector(`[data-model-chev="${idxStr}"]`);
+            if (!detail) return;
+            const willOpen = detail.classList.contains('hidden');
+            detail.classList.toggle('hidden', !willOpen);
+            btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+          });
+        });
       }
 
       renderWearBox('hourModalWearWrap', {
         tempC: h.tempC,
-        feelsLikeC: h.feelsLikeC,
+        feelsLikeC: h.feelsC ?? h.feelsLikeC,
         minC: null,
         windKmh: h.windKmh,
         precipProb: h.precipProb ?? 0,
         precipMm: h.precipMm ?? 0,
         uv: uvVal,
+        startHourIdx: activeHourModalIdx,
         isDayModal: false
       }, () => openHourModal(activeHourModalIdx));
 
@@ -4837,6 +5235,8 @@
         `;
       }).join('');
 
+      const dayPrefix = (d.date || '').slice(0, 10);
+      const dayHourly = dayPrefix ? (state.consensus?.hourly || []).filter((hr) => (hr.time || '').startsWith(dayPrefix)) : [];
       renderWearBox('dayModalWearWrap', {
         tempC: d.maxC,
         feelsLikeC: d.maxC,
@@ -4845,6 +5245,7 @@
         precipProb: d.precipProb ?? 0,
         precipMm: d.precipMm ?? 0,
         uv: d.uvMax,
+        hourlySlice: dayHourly.length ? dayHourly : null,
         isDayModal: true
       }, () => openDayModal(activeDayModalIdx));
 
