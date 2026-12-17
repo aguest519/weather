@@ -63,7 +63,15 @@
       background: #281f00;
       font-family: 'Inter', sans-serif;
     }
-      .radar-frame-pane, .leaflet-radar-smooth {
+      @keyframes userBeaconPulse {
+      0% { transform: scale(0.72); opacity: 0.9; }
+      75% { transform: scale(2.15); opacity: 0; }
+      100% { transform: scale(2.15); opacity: 0; }
+    }
+    .user-beacon-ring {
+      animation: userBeaconPulse 2.2s ease-out infinite;
+    }
+    .radar-frame-pane, .leaflet-radar-smooth {
       will-change: opacity;
     }
     .radar-card-fullscreen {
@@ -1372,15 +1380,13 @@
       } else {
         const userPinIcon = L.divIcon({
           className: '',
-          html: `<div style="position:relative;width:26px;height:32px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.55));">
-            <svg width="26" height="32" viewBox="0 0 24 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M12 1C5.925 1 1 5.925 1 12C1 19.5 12 29 12 29C12 29 23 19.5 23 12C23 5.925 18.075 1 12 1Z" fill="#FFF3D7" stroke="#362A00" stroke-width="2.2"/>
-              <circle cx="12" cy="11.5" r="4.5" fill="#FAC809" stroke="#362A00" stroke-width="1.8"/>
-            </svg>
+          html: `<div style="position:relative;width:30px;height:30px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,0.7));">
+            <span class="user-beacon-ring" style="position:absolute;width:22px;height:22px;border-radius:9999px;border:2px solid #2DD4BF;box-sizing:border-box;pointer-events:none;"></span>
+            <span style="display:block;width:13px;height:13px;transform:rotate(45deg);border-radius:2px;background:#2DD4BF;border:2px solid #FFF3D7;outline:1.5px solid #362A00;box-sizing:border-box;"></span>
           </div>`,
-          iconSize: [26, 32],
-          iconAnchor: [13, 30],
-          popupAnchor: [0, -28]
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          popupAnchor: [0, -14]
         });
         state.marker = L.marker([lat, lon], { icon: userPinIcon, zIndexOffset: 1000 }).addTo(state.map);
       }
