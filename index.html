@@ -383,6 +383,18 @@
             <button id="openWatchdogBtn" type="button" class="rounded-full border border-[#FAC809]/40 bg-[#281F00] px-2.5 py-0.5 text-[10px] font-semibold text-[#FAC809] transition hover:bg-[#FAC809] hover:text-[#362A00]">Edit Rules</button>
           </div>
           <div id="lookoutContent" class="space-y-1.5 text-xs text-[#F4E3B7]/85">Scanning upcoming conditions...</div>
+          <div class="mt-3 border-t border-[#F4E3B7]/12 pt-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-[#F4E3B7]/75">Home Screen Push</span>
+              <span id="pushStatusText" class="text-[10px] text-[#F4E3B7]/60">Not set up</span>
+            </div>
+            <input id="pushWorkerUrlInput" type="url" placeholder="https://your-worker.workers.dev" class="mt-1.5 w-full rounded-lg border border-[#F4E3B7]/20 bg-[#281F00] px-2.5 py-1 text-[11px] text-[#FFF3D7] placeholder-[#F4E3B7]/40 focus:border-[#00B2E9] focus:outline-none" />
+            <div class="mt-1.5 flex flex-wrap gap-1.5">
+              <button id="enablePushBtn" type="button" class="rounded-lg bg-[#00B2E9] px-2.5 py-1 text-[10px] font-bold text-[#362A00] hover:opacity-90">Enable Alerts</button>
+              <button id="testPushBtn" type="button" class="hidden rounded-lg border border-[#FAC809]/50 bg-[#281F00] px-2.5 py-1 text-[10px] font-semibold text-[#FAC809] hover:bg-[#FAC809] hover:text-[#362A00]">Send Test</button>
+              <button id="disablePushBtn" type="button" class="hidden rounded-lg border border-[#FF837C]/40 bg-[#281F00] px-2.5 py-1 text-[10px] font-semibold text-[#FF837C] hover:bg-[#FF837C] hover:text-[#362A00]">Disable</button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -6115,6 +6127,150 @@
       };
       window.addEventListener('resize', onResize, { passive: true });
       window.addEventListener('orientationchange', onResize, { passive: true });
+    })();
+
+  
+    // Native Web Push (Cloudflare Worker + VAPID) for iOS Home Screen PWA
+    (function initNativeWebPush() {
+      const urlInput = document.getElementById('pushWorkerUrlInput');
+      const enableBtn = document.getElementById('enablePushBtn');
+      const testBtn = document.getElementById('testPushBtn');
+      const disableBtn = document.getElementById('disablePushBtn');
+      const statusEl = document.getElementById('pushStatusText');
+      if (!urlInput || !enableBtn || !statusEl) return;
+
+      const savedUrl = (readStorage('atmos_push_worker_url') || '').replace(/\/+$/, '');
+      if (savedUrl) urlInput.value = savedUrl;
+
+      const b64UrlToUint8 = (b64u) => {
+        const pad = '='.repeat((4 - (b64u.length % 4)) % 4);
+        const b64 = (b64u + pad).replace(/-/g, '+').replace(/_/g, '/');
+        const raw = atob(b64);
+        return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+      };
+
+      const setUi = (subscribed, msg) => {
+        statusEl.textContent = msg;
+        testBtn?.classList.toggle('hidden', !subscribed);
+        disableBtn?.classList.toggle('hidden', !subscribed);
+        enableBtn.textContent = subscribed ? 'Update Spots' : 'Enable Alerts';
+      };
+
+      const getWorkerBase = () => urlInput.value.trim().replace(/\/+$/, '');
+      const getSpots = () => {
+        const list = [];
+        if (Array.isArray(state.savedLocations)) {
+          state.savedLocations.forEach((loc) => {
+            if (loc && loc.lat != null && loc.lon != null) {
+              list.push({ name: loc.name || 'Saved Spot', lat: Number(loc.lat), lon: Number(loc.lon) });
+            }
+          });
+        }
+        if (!list.length && state.lat != null && state.lon != null) {
+          list.push({ name: state.locationName || 'Home', lat: Number(state.lat), lon: Number(state.lon) });
+        }
+        return list;
+      };
+
+      const refreshSubState = async () => {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+          setUi(false, 'Add to Home Screen first');
+          return;
+        }
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.getSubscription();
+          if (sub && getWorkerBase()) setUi(true, 'Active');
+          else setUi(false, 'Off');
+        } catch {
+          setUi(false, 'Off');
+        }
+      };
+
+      enableBtn.addEventListener('click', async () => {
+        const base = getWorkerBase();
+        if (!base || !base.startsWith('https://')) {
+          setUi(false, 'Enter https:// worker URL');
+          return;
+        }
+        writeStorage('atmos_push_worker_url', base);
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+          setUi(false, 'Open from Home Screen icon');
+          return;
+        }
+        try {
+          setUi(false, 'Connecting...');
+          const perm = await Notification.requestPermission();
+          if (perm !== 'granted') {
+            setUi(false, 'Permission denied');
+            return;
+          }
+          const keyRes = await fetch(`${base}/vapid-public-key`);
+          const { publicKey } = await keyRes.json();
+          if (!publicKey) throw new Error('Missing VAPID key');
+          const reg = await navigator.serviceWorker.ready;
+          let sub = await reg.pushManager.getSubscription();
+          if (!sub) {
+            sub = await reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: b64UrlToUint8(publicKey)
+            });
+          }
+          const spots = getSpots();
+          const sRes = await fetch(`${base}/subscribe`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subscription: sub.toJSON(), spots })
+          });
+          if (!sRes.ok) throw new Error('Subscribe failed');
+          setUi(true, `Active (${spots.length} spot${spots.length === 1 ? '' : 's'})`);
+        } catch (err) {
+          setUi(false, 'Setup error');
+          showToast(`Push setup error: ${err?.message || err}`);
+        }
+      });
+
+      testBtn?.addEventListener('click', async () => {
+        const base = getWorkerBase();
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.getSubscription();
+          if (!sub) { setUi(false, 'Off'); return; }
+          statusEl.textContent = 'Sending test...';
+          const res = await fetch(`${base}/test`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subscription: sub.toJSON() })
+          });
+          const data = await res.json();
+          statusEl.textContent = data.ok ? 'Test sent!' : `Error (${data.status})`;
+        } catch {
+          statusEl.textContent = 'Test failed';
+        }
+      });
+
+      disableBtn?.addEventListener('click', async () => {
+        const base = getWorkerBase();
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.getSubscription();
+          if (sub) {
+            if (base) {
+              await fetch(`${base}/unsubscribe`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ endpoint: sub.endpoint })
+              }).catch(() => {});
+            }
+            await sub.unsubscribe();
+          }
+          setUi(false, 'Off');
+        } catch {
+          setUi(false, 'Off');
+        }
+      });
+
+      refreshSubState();
     })();
 
   </script>

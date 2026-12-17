@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weather-shell-v16';
+const CACHE_NAME = 'weather-shell-v17';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon-180.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -46,5 +46,40 @@ self.addEventListener('fetch', (e) => {
         return cached || fetched;
       })
     )
+  );
+});
+
+// Native Web Push (iOS Home Screen PWA / Desktop / Android)
+self.addEventListener('push', (e) => {
+  let data = { title: 'Weather Alert', body: 'New weather update available.', url: '/' };
+  try {
+    if (e.data) data = { ...data, ...e.data.json() };
+  } catch {
+    if (e.data) data.body = e.data.text();
+  }
+  e.waitUntil(
+    self.registration.showNotification(data.title || 'Weather Alert', {
+      body: data.body || '',
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: data.tag || 'weather-alert',
+      renotify: true,
+      data: { url: data.url || '/' }
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const targetUrl = e.notification.data?.url || '/';
+  e.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((winClients) => {
+      for (const client of winClients) {
+        if ('focus' in client) {
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) return clients.openWindow(targetUrl);
+    })
   );
 });
