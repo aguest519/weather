@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weather-shell-v18';
+const CACHE_NAME = 'weather-shell-v19';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon-180.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (e) => {

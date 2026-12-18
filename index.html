@@ -1398,7 +1398,7 @@
       } else {
         const userPinIcon = L.divIcon({
           className: '',
-          html: `<div style="position:relative;width:30px;height:30px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,0.8));">
+          html: `<div style="position:relative;width:30px;height:30px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,0.8));cursor:pointer;">
             <span class="user-beacon-ring" style="position:absolute;width:22px;height:22px;border-radius:9999px;border:2.5px solid #DAB36B;background:rgba(218,179,107,0.22);box-sizing:border-box;pointer-events:none;"></span>
             <span style="display:block;width:13px;height:13px;transform:rotate(45deg);border-radius:2px;background:#000000;border:2px solid #DAB36B;box-sizing:border-box;"></span>
           </div>`,
@@ -1407,6 +1407,10 @@
           popupAnchor: [0, -14]
         });
         state.marker = L.marker([lat, lon], { icon: userPinIcon, zIndexOffset: 1000 }).addTo(state.map);
+        state.marker.on('click', (ev) => {
+          if (ev?.originalEvent) L.DomEvent.stopPropagation(ev);
+          handleMapClick({ latlng: state.marker.getLatLng() });
+        });
       }
 
       loadRadarAndCloudLayers();
