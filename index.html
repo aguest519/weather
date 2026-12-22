@@ -399,21 +399,53 @@
       </div>
     </section>
 
-    <!-- Hourly Consensus Forecast Strip (Up to 16 Days / 384 Hours) -->
+    <!-- 15-Day Consensus Forecast (Wunderground-style horizontal scroll + synchronized chart) -->
+    <section id="dailySection" class="glass-card rounded-2xl p-4 sm:p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-bold text-[#FFF3D7]">Daily Forecast</h3>
+          <p class="text-xs text-[#F4E3B7]/80">15 days · Swipe horizontally · Tap any day for details</p>
+        </div>
+        <div class="flex items-center gap-3 text-[10px] font-semibold text-[#F4E3B7]/85">
+          <span class="inline-flex items-center gap-1"><span class="inline-block h-2 w-2 rounded-full bg-[#FF837C]"></span>Temp</span>
+          <span class="inline-flex items-center gap-1"><span class="inline-block h-2 w-2 rounded-full bg-[#00B2E9]"></span>Precip %</span>
+        </div>
+      </div>
+      <div id="dailyScrollWrap" class="no-scrollbar mt-3 overflow-x-auto rounded-xl border border-[#F4E3B7]/15 bg-[#281F00]">
+        <div id="dailyInnerTrack" class="flex flex-col">
+          <div id="dailyForecastList" class="flex"></div>
+          <div id="dailyChartWrap" class="relative w-full cursor-crosshair select-none"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hourly Consensus Forecast Strip (Wunderground-style horizontal scroll + synchronized chart) -->
     <section id="hourlySection" class="glass-card scroll-mt-28 rounded-2xl p-4 sm:p-5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-bold text-[#FFF3D7]">Hourly Consensus</h3>
+          <h3 class="text-base font-bold text-[#FFF3D7]">Hourly Forecast</h3>
           <p id="hourlySubtitle" class="text-xs text-[#F4E3B7]/80">Next 48 hours · Swipe horizontally</p>
         </div>
-        <div class="inline-flex rounded-xl border border-[#F4E3B7]/20 bg-[#281F00] p-0.5 text-[11px] font-semibold">
-          <button type="button" data-h="48" class="hourly-range-btn rounded-lg bg-[#00B2E9] px-2.5 py-1 text-[#362A00] transition">48h</button>
-          <button type="button" data-h="168" class="hourly-range-btn rounded-lg px-2.5 py-1 text-[#F4E3B7] transition hover:text-[#FFF3D7]">7d</button>
-          <button type="button" data-h="384" class="hourly-range-btn rounded-lg px-2.5 py-1 text-[#F4E3B7] transition hover:text-[#FFF3D7]">16d</button>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <div class="inline-flex rounded-xl border border-[#F4E3B7]/20 bg-[#281F00] p-0.5 text-[10px] font-semibold">
+            <button type="button" data-hmode="temp" class="hourly-chart-mode-btn rounded-lg bg-[#FAC809] px-2 py-1 text-[#362A00] transition">Temp</button>
+            <button type="button" data-hmode="precip" class="hourly-chart-mode-btn rounded-lg px-2 py-1 text-[#F4E3B7] transition hover:text-[#FFF3D7]">Precip</button>
+            <button type="button" data-hmode="wind" class="hourly-chart-mode-btn rounded-lg px-2 py-1 text-[#F4E3B7] transition hover:text-[#FFF3D7]">Wind</button>
+          </div>
+          <div class="inline-flex rounded-xl border border-[#F4E3B7]/20 bg-[#281F00] p-0.5 text-[10px] font-semibold">
+            <button type="button" data-h="48" class="hourly-range-btn rounded-lg bg-[#00B2E9] px-2 py-1 text-[#362A00] transition">48h</button>
+            <button type="button" data-h="168" class="hourly-range-btn rounded-lg px-2 py-1 text-[#F4E3B7] transition hover:text-[#FFF3D7]">7d</button>
+            <button type="button" data-h="384" class="hourly-range-btn rounded-lg px-2 py-1 text-[#F4E3B7] transition hover:text-[#FFF3D7]">16d</button>
+          </div>
         </div>
       </div>
-      <div id="hourlyChartWrap" class="mt-3 rounded-xl border border-[#F4E3B7]/15 bg-[#281F00]/80 p-3"></div>
-      <div id="hourlyStrip" class="no-scrollbar mt-3 flex gap-2.5 overflow-x-auto pb-1"></div>
+      <div id="hourlyChartLegend" class="mt-2 flex flex-wrap items-center gap-3 text-[10px] font-semibold text-[#F4E3B7]/85"></div>
+      <div id="hourlyScrollWrap" class="no-scrollbar mt-2 overflow-x-auto rounded-xl border border-[#F4E3B7]/15 bg-[#281F00]">
+        <div id="hourlyInnerTrack" class="flex flex-col">
+          <div id="hourlyStrip" class="flex"></div>
+          <div id="hourlyChartWrap" class="relative w-full cursor-crosshair select-none"></div>
+        </div>
+      </div>
     </section>
 
     <!-- Live Weather Radar & Cloud Satellite Map -->
@@ -497,17 +529,6 @@
         </div>
       </div>
       <div id="modelDuelChartWrap" class="mt-3 rounded-xl border border-[#F4E3B7]/15 bg-[#281F00]/80 p-3"></div>
-    </section>
-
-    <!-- 15-Day Consensus Forecast -->
-    <section class="glass-card rounded-2xl p-4 sm:p-5">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-bold text-[#FFF3D7]">15-Day Consensus Forecast</h3>
-          <p class="text-xs text-[#F4E3B7]/80">Tap any day for full breakdown &amp; hourly jump</p>
-        </div>
-      </div>
-      <div id="dailyForecastList" class="mt-3 divide-y divide-[#F4E3B7]/12"></div>
     </section>
 
     <!-- Dedicated Nearby River & Creek Gauges Section -->
@@ -987,7 +1008,7 @@
     // 3. Live API Fetchers
     // =========================================================================
     async function fetchOpenMeteoModel(modelDef, lat, lon) {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&models=${modelDef.id}&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,pressure_msl,visibility,weather_code,cape,lifted_index,is_day&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,weather_code,sunrise,sunset,daylight_duration,uv_index_max&timezone=auto&forecast_days=16`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&models=${modelDef.id}&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,visibility,weather_code,cape,lifted_index,is_day&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,weather_code,sunrise,sunset,daylight_duration,uv_index_max&timezone=auto&forecast_days=16`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -1019,6 +1040,7 @@
         precipProb: h.precipitation_probability || [],
         precipMm: h.precipitation || [],
         windKmh: h.wind_speed_10m || [],
+        windDirDeg: h.wind_direction_10m || [],
         windGustKmh: h.wind_gusts_10m || [],
         pressureHpa: h.pressure_msl || [],
         visibilityM: h.visibility || [],
@@ -1216,7 +1238,7 @@
       if (startIdx < 0) startIdx = 0;
 
       const hourlyAll = times.map((time, idx) => {
-        const tempItems = [], feelsItems = [], probItems = [], mmItems = [], windItems = [], gustItems = [], humItems = [], pressItems = [], visItems = [], capeItems = [], liItems = [], codes = [];
+        const tempItems = [], feelsItems = [], probItems = [], mmItems = [], windItems = [], windDirItems = [], gustItems = [], humItems = [], pressItems = [], visItems = [], capeItems = [], liItems = [], codes = [];
 
         liveModels.forEach((m) => {
           const md = state.modelsData[m.id];
@@ -1225,6 +1247,7 @@
           if (md.precipProb[idx] !== undefined && md.precipProb[idx] !== null) probItems.push({ val: md.precipProb[idx], weight: m.weight });
           if (md.precipMm[idx] !== undefined && md.precipMm[idx] !== null) mmItems.push({ val: md.precipMm[idx], weight: m.weight });
           if (md.windKmh[idx] !== undefined && md.windKmh[idx] !== null) windItems.push({ val: md.windKmh[idx], weight: m.weight });
+          if (md.windDirDeg?.[idx] !== undefined && md.windDirDeg?.[idx] !== null) windDirItems.push({ val: md.windDirDeg[idx], weight: m.weight });
           if (md.windGustKmh?.[idx] !== undefined && md.windGustKmh?.[idx] !== null) gustItems.push({ val: md.windGustKmh[idx], weight: m.weight });
           if (md.humidity[idx] !== undefined && md.humidity[idx] !== null) humItems.push({ val: md.humidity[idx], weight: m.weight });
           if (md.pressureHpa?.[idx] !== undefined && md.pressureHpa?.[idx] !== null) pressItems.push({ val: md.pressureHpa[idx], weight: m.weight });
@@ -1279,6 +1302,11 @@
           precipProbStd: stdDev(probItems.map((x) => x.val)),
           precipMm: aggregateWeighted(mmItems),
           windKmh: aggregateWeighted(windItems),
+          windDirDeg: windDirItems.length ? (() => {
+            let sx = 0, sy = 0;
+            windDirItems.forEach((d) => { const r = d.val * Math.PI / 180; sx += Math.cos(r) * d.weight; sy += Math.sin(r) * d.weight; });
+            return (Math.atan2(sy, sx) * 180 / Math.PI + 360) % 360;
+          })() : null,
           windGustKmh: aggregateWeighted(gustItems),
           humidity: aggregateWeighted(humItems),
           pressureHpa: aggregateWeighted(pressItems),
@@ -4378,197 +4406,265 @@
       return { name, illum };
     }
 
+    state.hourlyChartMode = state.hourlyChartMode || 'temp';
+
+    function degToCompass(deg) {
+      if (deg === null || deg === undefined || isNaN(deg)) return '';
+      const dirs = ['N','NE','E','SE','S','SW','W','NW'];
+      return dirs[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+    }
+
     function renderHourlyChart() {
       const wrap = document.getElementById('hourlyChartWrap');
+      const legend = document.getElementById('hourlyChartLegend');
       if (!wrap) return;
       const c = state.consensus;
       if (!c || !c.hourly.length) {
         wrap.innerHTML = '';
-        return;
-      }
-      const chartHours = c.hourly.slice(0, Math.min(state.hourlyHours, 48));
-      const temps = chartHours.map((h) => (h.tempC !== null ? (state.unit === 'imperial' ? h.tempC * 9 / 5 + 32 : h.tempC) : null));
-      const validTemps = temps.filter((t) => t !== null);
-      if (!validTemps.length) {
-        wrap.innerHTML = '';
-        return;
-      }
-      const minT = Math.min(...validTemps);
-      const maxT = Math.max(...validTemps);
-      const spanT = Math.max(4, maxT - minT);
-
-      const W = 720, H = 128, padL = 28, padR = 14, padT = 18, padB = 24;
-      const plotW = W - padL - padR;
-      const plotH = H - padT - padB;
-      const stepX = chartHours.length > 1 ? plotW / (chartHours.length - 1) : plotW;
-      const colW = Math.max(4, stepX * 0.65);
-
-      const pts = [];
-      const ptCoords = [];
-      const bars = [];
-      const labels = [];
-      const hits = [];
-
-      chartHours.forEach((h, i) => {
-        const x = padL + i * stepX;
-        const prob = Math.max(0, Math.min(100, h.precipProb ?? 0));
-        const barH = (prob / 100) * plotH;
-        if (prob > 0) {
-          bars.push(`<rect x="${(x - colW / 2).toFixed(1)}" y="${(padT + plotH - barH).toFixed(1)}" width="${colW.toFixed(1)}" height="${barH.toFixed(1)}" rx="2" fill="#00B2E9" fill-opacity="0.32" />`);
-        }
-        let y = null;
-        if (temps[i] !== null) {
-          y = padT + plotH - ((temps[i] - minT) / spanT) * plotH;
-          pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
-        }
-        ptCoords.push({ x, y, prob });
-        if (i === 0 || i % 6 === 0) {
-          const dt = new Date(h.time);
-          const lbl = i === 0 ? 'Now' : dt.toLocaleTimeString([], { hour: 'numeric' }).replace(' ', '');
-          labels.push(`<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#F4E3B7" fill-opacity="0.7" font-size="10" font-weight="600">${lbl}</text>`);
-        }
-        hits.push(`<rect data-chart-hour-idx="${i}" x="${(x - stepX / 2).toFixed(1)}" y="0" width="${stepX.toFixed(1)}" height="${H}" fill="transparent" class="cursor-pointer" />`);
-      });
-
-      const unitSym = state.unit === 'imperial' ? '°F' : '°C';
-      wrap.innerHTML = `
-        <div class="relative">
-          <div class="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span class="font-bold text-[#FFF3D7]">${chartHours.length}h Temp &amp; Precip Timeline</span>
-            <div class="flex items-center gap-3 text-[10px] text-[#F4E3B7]/80">
-              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-[#FAC809]"></span>Temp (${Math.round(minT)}–${Math.round(maxT)}${unitSym})</span>
-              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-[#00B2E9]"></span>Precip %</span>
-            </div>
-          </div>
-          <svg id="hourlyChartSvg" viewBox="0 0 ${W} ${H}" class="h-28 w-full overflow-visible select-none touch-pan-y">
-            <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#F4E3B7" stroke-opacity="0.12" stroke-dasharray="3 3" />
-            <line x1="${padL}" y1="${padT + plotH / 2}" x2="${W - padR}" y2="${padT + plotH / 2}" stroke="#F4E3B7" stroke-opacity="0.12" stroke-dasharray="3 3" />
-            <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#F4E3B7" stroke-opacity="0.18" />
-            <text x="2" y="${padT + 4}" fill="#F4E3B7" fill-opacity="0.65" font-size="10">${Math.round(maxT)}°</text>
-            <text x="2" y="${padT + plotH}" fill="#F4E3B7" fill-opacity="0.65" font-size="10">${Math.round(minT)}°</text>
-            ${bars.join('')}
-            <polyline fill="none" stroke="#FAC809" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}" />
-            <line id="hourlyChartCrosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#FFF3D7" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 3" class="hidden pointer-events-none" />
-            <circle id="hourlyChartDot" cx="0" cy="0" r="4.5" fill="#FAC809" stroke="#281F00" stroke-width="1.8" class="hidden pointer-events-none" />
-            ${labels.join('')}
-            ${hits.join('')}
-          </svg>
-          <div id="hourlyChartTooltip" class="pointer-events-none absolute top-6 z-20 hidden min-w-[160px] rounded-xl border border-[#F4E3B7]/35 bg-[#362A00]/95 p-2.5 text-[11px] text-[#FFF3D7] shadow-lg"></div>
-        </div>
-      `;
-
-      const svg = document.getElementById('hourlyChartSvg');
-      const crosshair = document.getElementById('hourlyChartCrosshair');
-      const dot = document.getElementById('hourlyChartDot');
-      const tooltip = document.getElementById('hourlyChartTooltip');
-      if (!svg || !crosshair || !dot || !tooltip) return;
-
-      const showChartHour = (idx) => {
-        const h = chartHours[idx];
-        const pt = ptCoords[idx];
-        if (!h || !pt) return;
-        crosshair.setAttribute('x1', pt.x.toFixed(1));
-        crosshair.setAttribute('x2', pt.x.toFixed(1));
-        crosshair.classList.remove('hidden');
-
-        if (pt.y !== null) {
-          dot.setAttribute('cx', pt.x.toFixed(1));
-          dot.setAttribute('cy', pt.y.toFixed(1));
-          dot.classList.remove('hidden');
-        } else {
-          dot.classList.add('hidden');
-        }
-
-        const dt = new Date(h.time);
-        const timeStr = idx === 0
-          ? 'Now'
-          : dt.toLocaleDateString([], { weekday: 'short' }) + ' · ' + dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        const tempStr = h.tempC !== null ? fmtTemp(h.tempC, true) : '--';
-        const probStr = `${Math.round(pt.prob)}%`;
-        const amtStr = h.precipMm !== null && h.precipMm > 0 ? ` (${fmtPrecip(h.precipMm)})` : '';
-
-        tooltip.innerHTML = `
-          <div class="mb-1 border-b border-[#F4E3B7]/20 pb-1 text-[10px] font-bold uppercase tracking-wide text-[#F4E3B7]">${timeStr}</div>
-          <div class="flex items-center justify-between gap-3 py-0.5">
-            <span class="text-[#F4E3B7]/85">Temp</span>
-            <span class="font-mono font-bold text-[#FAC809]">${tempStr}</span>
-          </div>
-          <div class="flex items-center justify-between gap-3 py-0.5">
-            <span class="text-[#F4E3B7]/85">Precip</span>
-            <span class="font-mono font-bold text-[#00B2E9]">${probStr}${amtStr}</span>
-          </div>
-          <div class="mt-1 text-[9px] text-[#F4E3B7]/65">Click for hour details</div>
-        `;
-        tooltip.classList.remove('hidden');
-        if (idx >= chartHours.length * 0.6) {
-          tooltip.style.left = 'auto';
-          tooltip.style.right = `${Math.max(4, ((W - pt.x) / W) * 100 + 2)}%`;
-        } else {
-          tooltip.style.right = 'auto';
-          tooltip.style.left = `${Math.min(64, (pt.x / W) * 100 + 2)}%`;
-        }
-      };
-
-      const hideChartHour = () => {
-        crosshair.classList.add('hidden');
-        dot.classList.add('hidden');
-        tooltip.classList.add('hidden');
-      };
-
-      svg.querySelectorAll('[data-chart-hour-idx]').forEach((el) => {
-        const idx = Number(el.dataset.chartHourIdx);
-        el.addEventListener('mouseenter', () => showChartHour(idx));
-        el.addEventListener('click', () => openHourModal(idx));
-      });
-
-      svg.addEventListener('touchstart', (e) => {
-        const t = e.touches && e.touches[0];
-        if (!t) return;
-        const rect = svg.getBoundingClientRect();
-        const relX = ((t.clientX - rect.left) / Math.max(1, rect.width)) * W;
-        const idx = Math.max(0, Math.min(chartHours.length - 1, Math.round((relX - padL) / Math.max(1, stepX))));
-        showChartHour(idx);
-      }, { passive: true });
-
-      wrap.addEventListener('mouseleave', hideChartHour);
-    }
-
-    function renderHourlyStrip() {
-      renderHourlyChart();
-      const container = document.getElementById('hourlyStrip');
-      const c = state.consensus;
-      if (!c || !c.hourly.length) {
-        container.innerHTML = '<p class="text-xs text-[#F4E3B7]/75">No hourly data available.</p>';
+        if (legend) legend.innerHTML = '';
         return;
       }
 
       const sliceH = c.hourly.slice(0, state.hourlyHours);
+      const colW = 72;
+      const W = Math.max(300, sliceH.length * colW);
+      const H = 118, padT = 18, padB = 20;
+      const plotH = H - padT - padB;
+      const mode = state.hourlyChartMode || 'temp';
+
+      // Daytime = lighter shade (#362A00), Nighttime = darker shade (#281F00)
+      let bands = '';
+      sliceH.forEach((h, i) => {
+        const fill = h.isDay ? '#362A00' : '#281F00';
+        bands += `<rect x="${i * colW}" y="0" width="${colW}" height="${H}" fill="${fill}" />`;
+        const dt = new Date(h.time);
+        if (dt.getHours() === 0 && i > 0) {
+          bands += `<line x1="${i * colW}" y1="0" x2="${i * colW}" y2="${H}" stroke="#F4E3B7" stroke-opacity="0.22" stroke-width="1" />`;
+        }
+      });
+
+      const gridLines = [0.25, 0.5, 0.75].map((f) =>
+        `<line x1="0" y1="${(padT + plotH * f).toFixed(1)}" x2="${W}" y2="${(padT + plotH * f).toFixed(1)}" stroke="#F4E3B7" stroke-opacity="0.1" stroke-width="1" />`
+      ).join('');
+
+      let svgBody = '';
+
+      if (mode === 'temp') {
+        if (legend) {
+          legend.innerHTML =
+            `<span class="inline-flex items-center gap-1"><span class="inline-block h-2 w-2 rounded-full bg-[#FAC809]"></span>Temp</span>` +
+            `<span class="inline-flex items-center gap-1"><span class="inline-block h-0.5 w-3 bg-[#FD4102]"></span>Feels Like</span>` +
+            `<span class="text-[#F4E3B7]/55">· Hover or tap chart for details</span>`;
+        }
+        const temps = sliceH.map((h) => h.tempC !== null ? (state.unit === 'imperial' ? h.tempC * 9 / 5 + 32 : h.tempC) : null);
+        const feels = sliceH.map((h) => h.feelsC !== null ? (state.unit === 'imperial' ? h.feelsC * 9 / 5 + 32 : h.feelsC) : null);
+        const allVals = [...temps, ...feels].filter((v) => v !== null);
+        if (allVals.length) {
+          const minV = Math.min(...allVals) - 2;
+          const maxV = Math.max(...allVals) + 2;
+          const span = Math.max(4, maxV - minV);
+          const toY = (v) => padT + plotH - ((v - minV) / span) * plotH;
+
+          const tPts = [], fPts = [];
+          let dotsAndLbls = '';
+          sliceH.forEach((h, i) => {
+            const x = i * colW + colW / 2;
+            if (temps[i] !== null) {
+              const y = toY(temps[i]);
+              tPts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+              if (i === 0 || i % 3 === 0) {
+                dotsAndLbls += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#281F00" stroke="#FAC809" stroke-width="1.6" />`;
+                dotsAndLbls += `<text x="${x.toFixed(1)}" y="${Math.max(11, y - 6).toFixed(1)}" text-anchor="middle" fill="#FFF3D7" font-size="9.5" font-weight="700">${Math.round(temps[i])}°</text>`;
+              }
+            }
+            if (feels[i] !== null) {
+              fPts.push(`${x.toFixed(1)},${toY(feels[i]).toFixed(1)}`);
+            }
+          });
+          if (fPts.length > 1) svgBody += `<polyline points="${fPts.join(' ')}" fill="none" stroke="#FD4102" stroke-width="1.75" stroke-dasharray="4 3" stroke-linejoin="round" />`;
+          if (tPts.length > 1) svgBody += `<polyline points="${tPts.join(' ')}" fill="none" stroke="#FAC809" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />`;
+          svgBody += dotsAndLbls;
+        }
+      } else if (mode === 'precip') {
+        if (legend) {
+          legend.innerHTML =
+            `<span class="inline-flex items-center gap-1"><span class="inline-block h-2 w-2 rounded-full bg-[#00B2E9]"></span>Precip %</span>` +
+            `<span class="inline-flex items-center gap-1"><span class="inline-block h-0.5 w-3 bg-[#F4E3B7]"></span>Humidity %</span>` +
+            `<span class="text-[#F4E3B7]/55">· Hover or tap chart for details</span>`;
+        }
+        const pPts = [], hPts = [];
+        let labels = '';
+        sliceH.forEach((h, i) => {
+          const x = i * colW + colW / 2;
+          const p = Math.max(0, Math.min(100, h.precipProb ?? 0));
+          const py = padT + plotH - (p / 100) * plotH;
+          pPts.push(`${x.toFixed(1)},${py.toFixed(1)}`);
+          if (h.humidity !== null && h.humidity !== undefined) {
+            const hum = Math.max(0, Math.min(100, h.humidity));
+            const hy = padT + plotH - (hum / 100) * plotH;
+            hPts.push(`${x.toFixed(1)},${hy.toFixed(1)}`);
+            if (i === 0 || i % 4 === 0) {
+              labels += `<text x="${x.toFixed(1)}" y="${Math.max(11, hy - 5).toFixed(1)}" text-anchor="middle" fill="#F4E3B7" fill-opacity="0.85" font-size="8.5" font-weight="600">${Math.round(hum)}%</text>`;
+            }
+          }
+          if (p >= 20 && (i === 0 || i % 3 === 0)) {
+            labels += `<text x="${x.toFixed(1)}" y="${(H - 6).toFixed(1)}" text-anchor="middle" fill="#00B2E9" font-size="8.5" font-weight="700">${Math.round(p)}%</text>`;
+          }
+        });
+        const firstX = colW / 2;
+        const lastX = (sliceH.length - 1) * colW + colW / 2;
+        const baseY = padT + plotH;
+        const areaD = `M ${firstX},${baseY} L ${pPts.join(' L ')} L ${lastX},${baseY} Z`;
+        svgBody += `<path d="${areaD}" fill="#00B2E9" fill-opacity="0.34" />`;
+        svgBody += `<polyline points="${pPts.join(' ')}" fill="none" stroke="#00B2E9" stroke-width="2" stroke-linejoin="round" />`;
+        if (hPts.length > 1) svgBody += `<polyline points="${hPts.join(' ')}" fill="none" stroke="#F4E3B7" stroke-width="1.6" stroke-dasharray="3 3" stroke-linejoin="round" />`;
+        svgBody += labels;
+      } else {
+        if (legend) {
+          legend.innerHTML =
+            `<span class="inline-flex items-center gap-1"><span class="inline-block h-2 w-2 rounded-full bg-[#FF837C]"></span>Wind Speed</span>` +
+            `<span class="inline-flex items-center gap-1"><span class="inline-block h-0.5 w-3 bg-[#FAC809]"></span>Gusts</span>` +
+            `<span class="inline-flex items-center gap-1 text-[#FFF3D7]">▲ Direction</span>` +
+            `<span class="text-[#F4E3B7]/55">· Hover or tap chart for details</span>`;
+        }
+        const toSpd = (kmh) => kmh === null || kmh === undefined ? null : (state.unit === 'imperial' ? kmh * 0.621371 : kmh);
+        const unitLbl = state.unit === 'imperial' ? 'mph' : 'km/h';
+        const speeds = sliceH.map((h) => toSpd(h.windKmh));
+        const gusts = sliceH.map((h) => toSpd(h.windGustKmh));
+        const allSpd = [...speeds, ...gusts].filter((v) => v !== null);
+        const maxS = Math.max(15, ...(allSpd.length ? allSpd : [15])) * 1.15;
+        const toY = (v) => padT + plotH - (v / maxS) * plotH;
+        const sPts = [], gPts = [];
+        let extras = '';
+        sliceH.forEach((h, i) => {
+          const x = i * colW + colW / 2;
+          if (speeds[i] !== null) {
+            const y = toY(speeds[i]);
+            sPts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+            if (i === 0 || i % 3 === 0) {
+              const dir = h.windDirDeg;
+              if (dir !== null && dir !== undefined) {
+                const rot = (dir + 180) % 360;
+                extras += `<g transform="translate(${x.toFixed(1)},${(H - 10).toFixed(1)}) rotate(${rot.toFixed(0)})"><path d="M0,-4.5 L3.2,3.5 L0,1.6 L-3.2,3.5 Z" fill="#FFF3D7" /></g>`;
+              }
+              extras += `<text x="${x.toFixed(1)}" y="${Math.max(11, y - 6).toFixed(1)}" text-anchor="middle" fill="#FF837C" font-size="9" font-weight="700">${Math.round(speeds[i])}</text>`;
+            }
+          }
+          if (gusts[i] !== null) {
+            gPts.push(`${x.toFixed(1)},${toY(gusts[i]).toFixed(1)}`);
+          }
+        });
+        if (gPts.length > 1) svgBody += `<polyline points="${gPts.join(' ')}" fill="none" stroke="#FAC809" stroke-width="1.6" stroke-dasharray="4 3" stroke-linejoin="round" />`;
+        if (sPts.length > 1) svgBody += `<polyline points="${sPts.join(' ')}" fill="none" stroke="#FF837C" stroke-width="2.2" stroke-linejoin="round" />`;
+        svgBody += `<text x="6" y="12" fill="#F4E3B7" fill-opacity="0.65" font-size="8.5" font-weight="600">${unitLbl}</text>`;
+        svgBody += extras;
+      }
+
+      wrap.style.width = W + 'px';
+      wrap.innerHTML =
+        `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="block">${bands}${gridLines}${svgBody}` +
+        `<line id="hourlyCrosshair" x1="0" y1="0" x2="0" y2="${H}" stroke="#FFF3D7" stroke-opacity="0" stroke-width="1.2" stroke-dasharray="3 2" pointer-events="none" /></svg>` +
+        `<div id="hourlyChartTip" class="pointer-events-none absolute top-1.5 z-20 hidden max-w-[200px] rounded-lg border border-[#F4E3B7]/30 bg-[#281F00]/95 px-2.5 py-1.5 text-[10px] leading-snug text-[#FFF3D7] shadow-lg"></div>`;
+
+      const ch = wrap.querySelector('#hourlyCrosshair');
+      const tip = wrap.querySelector('#hourlyChartTip');
+      const scrollWrap = document.getElementById('hourlyScrollWrap');
+
+      const updateTip = (clientX) => {
+        const rect = wrap.getBoundingClientRect();
+        const x = Math.max(0, Math.min(W - 1, clientX - rect.left));
+        const idx = Math.max(0, Math.min(sliceH.length - 1, Math.floor(x / colW)));
+        const h = sliceH[idx];
+        if (!h) return;
+        const cx = idx * colW + colW / 2;
+        if (ch) { ch.setAttribute('x1', cx); ch.setAttribute('x2', cx); ch.setAttribute('stroke-opacity', '0.75'); }
+        const dt = new Date(h.time);
+        const tLabel = idx === 0 ? 'Now' : dt.toLocaleString([], { weekday: 'short', hour: 'numeric' });
+        const info = wmoToInfo(h.weatherCode, h.isDay);
+        const dirC = degToCompass(h.windDirDeg);
+        const gustTxt = h.windGustKmh ? ` (gust ${fmtWind(h.windGustKmh)})` : '';
+        tip.innerHTML =
+          `<div class="font-bold text-[#FAC809]">${tLabel} · ${info.label}</div>` +
+          `<div>Temp <strong>${fmtTemp(h.tempC, false)}</strong> · Feels ${fmtTemp(h.feelsC, false)}</div>` +
+          `<div class="text-[#00B2E9]">Rain ${h.precipProb !== null ? Math.round(h.precipProb) + '%' : '--'} (${fmtPrecip(h.precipMm)}) · RH ${h.humidity !== null ? Math.round(h.humidity) + '%' : '--'}</div>` +
+          `<div class="text-[#FF837C]">Wind ${fmtWind(h.windKmh)}${dirC ? ' ' + dirC : ''}${gustTxt}</div>` +
+          `<div class="mt-0.5 text-[9px] text-[#F4E3B7]/60">Tap to open hour breakdown</div>`;
+        tip.classList.remove('hidden');
+        // Keep tooltip inside visible scroll viewport
+        const viewLeft = scrollWrap ? scrollWrap.scrollLeft : 0;
+        const viewW = scrollWrap ? scrollWrap.clientWidth : W;
+        let tipLeft = cx + 10;
+        if (tipLeft + 195 > viewLeft + viewW) tipLeft = Math.max(viewLeft + 4, cx - 205);
+        tip.style.left = tipLeft + 'px';
+      };
+
+      const hideTip = () => {
+        if (ch) ch.setAttribute('stroke-opacity', '0');
+        if (tip) tip.classList.add('hidden');
+      };
+
+      wrap.onpointermove = (e) => updateTip(e.clientX);
+      wrap.onpointerleave = hideTip;
+      wrap.onclick = (e) => {
+        const rect = wrap.getBoundingClientRect();
+        const x = Math.max(0, Math.min(W - 1, e.clientX - rect.left));
+        const idx = Math.max(0, Math.min(sliceH.length - 1, Math.floor(x / colW)));
+        openHourModal(idx);
+      };
+    }
+
+    function renderHourlyStrip() {
+      const container = document.getElementById('hourlyStrip');
+      const inner = document.getElementById('hourlyInnerTrack');
+      const c = state.consensus;
+      if (!c || !c.hourly.length) {
+        container.innerHTML = '<p class="p-3 text-xs text-[#F4E3B7]/75">No hourly data available.</p>';
+        return;
+      }
+
+      const sliceH = c.hourly.slice(0, state.hourlyHours);
+      const colW = 72;
+      const totalW = sliceH.length * colW;
+      if (inner) inner.style.width = totalW + 'px';
+      container.style.width = totalW + 'px';
+
       const subEl = document.getElementById('hourlySubtitle');
-      if (subEl) subEl.textContent = `Next ${sliceH.length} hours · Tap any hour for breakdown`;
+      if (subEl) subEl.textContent = `Next ${sliceH.length} hours · Hover or tap tiles/chart`;
 
       container.innerHTML = sliceH.map((h, idx) => {
         const dt = new Date(h.time);
-        const dateStr = dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
-        const timeStr = idx === 0 ? 'Now' : dt.toLocaleTimeString([], { hour: 'numeric' });
+        const isMidnight = idx === 0 || dt.getHours() === 0;
+        const dayLbl = idx === 0 ? 'TODAY' : dt.toLocaleDateString([], { weekday: 'short' }).toUpperCase();
+        const timeStr = idx === 0 ? 'Now' : dt.toLocaleTimeString([], { hour: 'numeric' }).replace(' ', '');
         const info = wmoToInfo(h.weatherCode, h.isDay);
         const lightning = computeLightningRisk(h.cape, h.liftedIndex, h.weatherCode, null);
-
         const isoDate = h.time.slice(0, 10);
+        const dirCompass = degToCompass(h.windDirDeg);
+        const dirArrowRot = h.windDirDeg !== null && h.windDirDeg !== undefined ? (h.windDirDeg + 180) % 360 : null;
+        const windShort = h.windKmh !== null && h.windKmh !== undefined
+          ? Math.round(state.unit === 'imperial' ? h.windKmh * 0.621371 : h.windKmh)
+          : '--';
+
+        // Daytime = lighter shade (#362A00), Nighttime = darker shade (#281F00)
+        const bgClass = idx === 0
+          ? 'bg-[#00B2E9]/20'
+          : (h.isDay ? 'bg-[#362A00]' : 'bg-[#281F00]');
+
         return `
-          <button type="button" data-hour-idx="${idx}" data-hour-date="${isoDate}" class="hourly-card flex min-w-[82px] shrink-0 cursor-pointer flex-col items-center justify-between rounded-xl border ${
-            idx === 0 ? 'border-[#00B2E9]/70 bg-[#00B2E9]/15' : 'border-[#F4E3B7]/14 bg-[#281F00]/75'
-          } px-2.5 py-3 text-center transition hover:border-[#00B2E9]/70 hover:bg-[#362A00]/80">
-            <div class="text-[10px] font-medium text-[#F4E3B7]/75">${dateStr}</div>
+          <button type="button" data-hour-idx="${idx}" data-hour-date="${isoDate}" style="width:${colW}px;min-width:${colW}px;" class="hourly-card flex shrink-0 cursor-pointer flex-col items-center justify-between border-b border-r border-[#F4E3B7]/12 ${bgClass} px-1 py-2.5 text-center transition hover:bg-[#362A00]/80">
+            <div class="h-3 text-[9px] font-bold tracking-wide ${isMidnight ? 'text-[#FAC809]' : 'text-transparent'}">${dayLbl}</div>
             <div class="text-[11px] font-bold ${idx === 0 ? 'text-[#00B2E9]' : 'text-[#FFF3D7]'}">${timeStr}</div>
-            <div class="my-2 flex items-center justify-center">${renderWeatherIcon(info, 'h-5 w-5')}</div>
-            <div class="text-sm font-bold text-[#FFF3D7]">${fmtTemp(h.tempC, false)}</div>
-            <div class="mt-1 flex items-center gap-0.5 text-[11px] text-[#00B2E9]">
-              <i data-lucide="droplets" class="h-3 w-3"></i>
+            <div class="my-1.5 flex items-center justify-center">${renderWeatherIcon(info, 'h-5 w-5')}</div>
+            <div class="text-[13px] font-bold text-[#FFF3D7]">${fmtTemp(h.tempC, false)}</div>
+            <div class="mt-0.5 flex items-center justify-center gap-0.5 text-[10px] font-semibold text-[#00B2E9]">
+              <i data-lucide="droplets" class="h-2.5 w-2.5"></i>
               <span>${h.precipProb !== null ? Math.round(h.precipProb) + '%' : '--'}</span>
             </div>
-            <div class="text-[10px] font-medium text-[#00B2E9]/85">${fmtPrecip(h.precipMm)}</div>
-            <div class="mt-0.5 text-[10px] text-[#F4E3B7]/75">${fmtWind(h.windKmh)}</div>
-            ${lightning.isStorm ? '<div class="mt-1 inline-flex items-center gap-0.5 rounded bg-[#FAC809]/20 px-1.5 py-0.5 text-[9px] font-semibold text-[#FAC809]"><i data-lucide="zap" class="h-2.5 w-2.5"></i>Storm</div>' : ''}
+            <div class="mt-0.5 inline-flex items-center justify-center gap-0.5 text-[9.5px] text-[#F4E3B7]/85">
+              ${dirArrowRot !== null ? `<span class="inline-block leading-none text-[#FFF3D7]" style="transform:rotate(${dirArrowRot.toFixed(0)}deg);">↑</span>` : ''}
+              <span>${windShort}${dirCompass ? ' ' + dirCompass : ''}</span>
+            </div>
+            ${lightning.isStorm ? '<div class="mt-1 inline-flex items-center gap-0.5 rounded bg-[#FAC809]/20 px-1 py-0.5 text-[8px] font-semibold text-[#FAC809]"><i data-lucide="zap" class="h-2 w-2"></i>Storm</div>' : ''}
           </button>
         `;
       }).join('');
@@ -4578,7 +4674,20 @@
           openHourModal(Number(btn.dataset.hourIdx));
         });
       });
+
+      renderHourlyChart();
     }
+    document.querySelectorAll('.hourly-chart-mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.hourlyChartMode = btn.dataset.hmode;
+        document.querySelectorAll('.hourly-chart-mode-btn').forEach((b) => {
+          b.className = b.dataset.hmode === state.hourlyChartMode
+            ? 'hourly-chart-mode-btn rounded-lg bg-[#FAC809] px-2 py-1 text-[#362A00] transition'
+            : 'hourly-chart-mode-btn rounded-lg px-2 py-1 text-[#F4E3B7] transition hover:text-[#FFF3D7]';
+        });
+        renderHourlyChart();
+      });
+    });
 
     const CLOSET_CATEGORIES = ['Top', 'Bottom', 'Layer', 'Outerwear', 'Rain', 'Shoes', 'Accessory'];
     const CLOSET_WARMTH = ['Light', 'Mid', 'Heavy'];
@@ -5300,50 +5409,203 @@
 
     function renderDailyForecast() {
       const container = document.getElementById('dailyForecastList');
+      const chartWrap = document.getElementById('dailyChartWrap');
+      const inner = document.getElementById('dailyInnerTrack');
       const c = state.consensus;
       if (!c || !c.daily.length) {
-        container.innerHTML = '<p class="text-xs text-[#F4E3B7]/75">No 15-day data available.</p>';
+        container.innerHTML = '<p class="p-3 text-xs text-[#F4E3B7]/75">No 15-day data available.</p>';
+        if (chartWrap) chartWrap.innerHTML = '';
         return;
       }
 
-      container.innerHTML = c.daily.slice(0, 15).map((d, idx) => {
+      const days = c.daily.slice(0, 15);
+      const colW = 108;
+      const totalW = days.length * colW;
+      if (inner) inner.style.width = totalW + 'px';
+      container.style.width = totalW + 'px';
+
+      // Build day header columns with Day & Night icons, High | Low, Precip % & inches
+      container.innerHTML = days.map((d, idx) => {
         const dt = new Date(d.date + 'T12:00:00');
-        const dayName = idx === 0 ? 'Today' : dt.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-        const info = wmoToInfo(d.weatherCode, 1);
+        const dayName = idx === 0
+          ? 'TODAY'
+          : dt.toLocaleDateString([], { weekday: 'short' }).toUpperCase() + ' ' + dt.getDate();
+        const dayHours = (c.hourly || []).filter((h) => h.time && h.time.startsWith(d.date));
+        const dayHr = dayHours.find((h) => { const hh = Number(h.time.slice(11, 13)); return hh >= 12 && hh <= 15; }) || dayHours[0];
+        const nightHr = dayHours.find((h) => Number(h.time.slice(11, 13)) >= 21) || dayHours[dayHours.length - 1];
+        const dayInfo = wmoToInfo(d.weatherCode ?? dayHr?.weatherCode, 1);
+        const nightInfo = wmoToInfo(nightHr?.weatherCode ?? d.weatherCode, 0);
 
         return `
-          <button type="button" data-day-idx="${idx}" data-jump-date="${d.date}" class="daily-jump-btn flex w-full items-center justify-between gap-2 rounded-xl px-2 py-3 text-left text-xs transition hover:bg-[#362A00]/65 sm:text-sm">
-            <div class="flex min-w-[130px] items-center gap-3">
-              ${renderWeatherIcon(info, 'h-5 w-5')}
-              <div>
-                <div class="font-semibold text-[#FFF3D7]">${dayName}</div>
-                <div class="text-[11px] text-[#F4E3B7]/75">${info.label}</div>
-              </div>
+          <button type="button" data-day-idx="${idx}" data-jump-date="${d.date}" style="width:${colW}px;min-width:${colW}px;" class="daily-jump-btn flex shrink-0 cursor-pointer flex-col items-center justify-between border-b border-r border-[#F4E3B7]/12 ${
+            idx % 2 === 0 ? 'bg-[#362A00]' : 'bg-[#281F00]'
+          } px-1.5 py-3 text-center transition hover:bg-[#362A00]/80">
+            <div class="text-[11px] font-bold tracking-wide ${idx === 0 ? 'text-[#FAC809]' : 'text-[#FFF3D7]'}">${dayName}</div>
+            <div class="my-2 flex items-center justify-center gap-2">
+              <span title="Day">${renderWeatherIcon(dayInfo, 'h-5 w-5')}</span>
+              <span class="opacity-75" title="Night">${renderWeatherIcon(nightInfo, 'h-4 w-4')}</span>
             </div>
-
-            <div class="flex items-center gap-3 sm:gap-5">
-              <div class="text-right">
-                <span class="inline-flex items-center gap-1 text-xs text-[#00B2E9]">
-                  <i data-lucide="droplets" class="h-3.5 w-3.5"></i>
-                  ${d.precipProb !== null ? Math.round(d.precipProb) + '%' : '--'}
-                </span>
-                <div class="text-[10px] font-medium text-[#00B2E9]/85">${fmtPrecip(d.precipMm)}</div>
-              </div>
-              <span class="hidden sm:inline-flex items-center gap-1 text-xs text-[#F4E3B7]/80">
-                <i data-lucide="wind" class="h-3.5 w-3.5"></i>
-                ${fmtWind(d.windMaxKmh)}
-              </span>
-              <div class="min-w-[76px] text-right font-semibold">
-                <span class="text-[#FFF3D7]">${fmtTemp(d.maxC, false)}</span>
-                <span class="mx-1 text-[#F4E3B7]/40">/</span>
-                <span class="text-[#F4E3B7]/75">${fmtTemp(d.minC, false)}</span>
-              </div>
+            <div class="text-xs font-bold">
+              <span class="text-[#FFF3D7]">${fmtTemp(d.maxC, false)}</span>
+              <span class="mx-0.5 text-[#F4E3B7]/35">|</span>
+              <span class="text-[#F4E3B7]/80">${fmtTemp(d.minC, false)}</span>
             </div>
+            <div class="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#00B2E9]">
+              <i data-lucide="droplets" class="h-3 w-3"></i>
+              <span>${d.precipProb !== null ? Math.round(d.precipProb) + '%' : '--'}</span>
+            </div>
+            <div class="text-[10px] font-medium text-[#00B2E9]/85">${fmtPrecip(d.precipMm)}</div>
           </button>
         `;
       }).join('');
-    }
 
+      // Synchronized continuous Wunderground-style Temp + Precip % area chart directly underneath
+      if (!chartWrap) return;
+      const H = 118, padT = 16, padB = 10;
+      const plotH = H - padT - padB;
+      const toT = (cVal) => cVal === null || cVal === undefined ? null : (state.unit === 'imperial' ? cVal * 9 / 5 + 32 : cVal);
+
+      // Build continuous curve + store each sample for hover lookup; place high dot ON the actual peak of the curve!
+      const allTempPoints = [];
+      const allPrecipPoints = [];
+      const dailyHighPts = [];
+
+      days.forEach((d, dIdx) => {
+        const x0 = dIdx * colW;
+        const hrs = (c.hourly || []).filter((h) => h.time && h.time.startsWith(d.date));
+        if (hrs.length >= 2) {
+          let peakPt = null;
+          hrs.forEach((h) => {
+            const hh = Number(h.time.slice(11, 13)) || 0;
+            const px = x0 + (hh / 24) * colW;
+            const tv = toT(h.tempC);
+            const pv = Math.max(0, Math.min(100, h.precipProb ?? 0));
+            if (tv !== null) {
+              const ptObj = { x: px, v: tv, p: pv, time: h.time, weatherCode: h.weatherCode, isDay: h.isDay, dayIdx: dIdx, tempC: h.tempC, precipMm: h.precipMm, windKmh: h.windKmh };
+              allTempPoints.push(ptObj);
+              if (!peakPt || tv > peakPt.v) peakPt = ptObj;
+            }
+            allPrecipPoints.push({ x: px, v: pv, time: h.time, dayIdx: dIdx });
+          });
+          if (peakPt) dailyHighPts.push(peakPt);
+        } else {
+          const maxT = toT(d.maxC);
+          const minT = toT(d.minC);
+          const pv = Math.max(0, Math.min(100, d.precipProb ?? 0));
+          if (minT !== null) allTempPoints.push({ x: x0 + colW * 0.25, v: minT, p: pv, time: d.date + 'T06:00', weatherCode: d.weatherCode, isDay: 0, dayIdx: dIdx, tempC: d.minC, precipMm: d.precipMm, windKmh: d.windMaxKmh });
+          if (maxT !== null) {
+            const hiPt = { x: x0 + colW * 0.6, v: maxT, p: pv, time: d.date + 'T14:00', weatherCode: d.weatherCode, isDay: 1, dayIdx: dIdx, tempC: d.maxC, precipMm: d.precipMm, windKmh: d.windMaxKmh };
+            allTempPoints.push(hiPt);
+            dailyHighPts.push(hiPt);
+          }
+          allPrecipPoints.push({ x: x0 + colW * 0.5, v: pv, time: d.date + 'T12:00', dayIdx: dIdx });
+        }
+      });
+
+      const validT = allTempPoints.map((p) => p.v);
+      const minT = validT.length ? Math.min(...validT) - 3 : 30;
+      const maxT = validT.length ? Math.max(...validT) + 3 : 80;
+      const spanT = Math.max(6, maxT - minT);
+      const toTY = (v) => padT + plotH - ((v - minT) / spanT) * plotH;
+      const toPY = (p) => padT + plotH - (p / 100) * plotH;
+
+      // Lighter daytime half (#362A00) / darker nighttime half (#281F00) inside each day column
+      const bands = days.map((_, i) => {
+        const x0 = i * colW;
+        return `<rect x="${x0}" y="0" width="${colW * 0.25}" height="${H}" fill="#281F00" />` +
+               `<rect x="${x0 + colW * 0.25}" y="0" width="${colW * 0.5}" height="${H}" fill="#362A00" />` +
+               `<rect x="${x0 + colW * 0.75}" y="0" width="${colW * 0.25}" height="${H}" fill="#281F00" />` +
+               (i > 0 ? `<line x1="${x0}" y1="0" x2="${x0}" y2="${H}" stroke="#F4E3B7" stroke-opacity="0.18" stroke-width="1" />` : '');
+      }).join('');
+
+      const gridLines = [0.25, 0.5, 0.75].map((f) =>
+        `<line x1="0" y1="${(padT + plotH * f).toFixed(1)}" x2="${totalW}" y2="${(padT + plotH * f).toFixed(1)}" stroke="#F4E3B7" stroke-opacity="0.1" stroke-width="1" />`
+      ).join('');
+
+      let precipSvg = '';
+      if (allPrecipPoints.length > 1) {
+        const baseY = padT + plotH;
+        const pLine = allPrecipPoints.map((p) => `${p.x.toFixed(1)},${toPY(p.v).toFixed(1)}`);
+        const areaD = `M ${allPrecipPoints[0].x.toFixed(1)},${baseY} L ${pLine.join(' L ')} L ${allPrecipPoints[allPrecipPoints.length - 1].x.toFixed(1)},${baseY} Z`;
+        precipSvg = `<path d="${areaD}" fill="#00B2E9" fill-opacity="0.34" />` +
+                    `<polyline points="${pLine.join(' ')}" fill="none" stroke="#00B2E9" stroke-width="1.8" stroke-linejoin="round" />`;
+      }
+
+      let tempSvg = '';
+      if (allTempPoints.length > 1) {
+        const tLine = allTempPoints.map((p) => `${p.x.toFixed(1)},${toTY(p.v).toFixed(1)}`);
+        tempSvg = `<polyline points="${tLine.join(' ')}" fill="none" stroke="#FF837C" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />`;
+      }
+
+      // High dots now sit 100% directly on the actual peak of the pink curve!
+      const hiDots = dailyHighPts.map((p) =>
+        `<circle cx="${p.x.toFixed(1)}" cy="${toTY(p.v).toFixed(1)}" r="3.2" fill="#281F00" stroke="#FF837C" stroke-width="1.8" />`
+      ).join('');
+
+      chartWrap.style.width = totalW + 'px';
+      chartWrap.innerHTML =
+        `<svg width="${totalW}" height="${H}" viewBox="0 0 ${totalW} ${H}" class="block">${bands}${gridLines}${precipSvg}${tempSvg}${hiDots}` +
+        `<line id="dailyCrosshair" x1="0" y1="0" x2="0" y2="${H}" stroke="#FFF3D7" stroke-opacity="0" stroke-width="1.2" stroke-dasharray="3 2" pointer-events="none" />` +
+        `<circle id="dailyHoverDot" cx="0" cy="0" r="4" fill="#FAC809" stroke="#281F00" stroke-width="1.5" opacity="0" pointer-events="none" /></svg>` +
+        `<div id="dailyChartTip" class="pointer-events-none absolute top-1.5 z-20 hidden max-w-[210px] rounded-lg border border-[#F4E3B7]/30 bg-[#281F00]/95 px-2.5 py-1.5 text-[10px] leading-snug text-[#FFF3D7] shadow-lg"></div>`;
+
+      const ch = chartWrap.querySelector('#dailyCrosshair');
+      const hDot = chartWrap.querySelector('#dailyHoverDot');
+      const tip = chartWrap.querySelector('#dailyChartTip');
+      const scrollWrap = document.getElementById('dailyScrollWrap');
+
+      const findNearestTempPt = (x) => {
+        if (!allTempPoints.length) return null;
+        let best = allTempPoints[0], bestDist = Math.abs(allTempPoints[0].x - x);
+        for (let i = 1; i < allTempPoints.length; i++) {
+          const dist = Math.abs(allTempPoints[i].x - x);
+          if (dist < bestDist) { bestDist = dist; best = allTempPoints[i]; }
+        }
+        return best;
+      };
+
+      const updateDailyTip = (clientX) => {
+        const rect = chartWrap.getBoundingClientRect();
+        const x = Math.max(0, Math.min(totalW - 1, clientX - rect.left));
+        const pt = findNearestTempPt(x);
+        if (!pt) return;
+        const d = days[pt.dayIdx];
+        if (!d) return;
+        const cy = toTY(pt.v);
+        if (ch) { ch.setAttribute('x1', pt.x); ch.setAttribute('x2', pt.x); ch.setAttribute('stroke-opacity', '0.75'); }
+        if (hDot) { hDot.setAttribute('cx', pt.x); hDot.setAttribute('cy', cy); hDot.setAttribute('opacity', '1'); }
+        const dt = new Date(pt.time);
+        const tStr = isNaN(dt.getTime()) ? d.date : dt.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
+        const info = wmoToInfo(pt.weatherCode ?? d.weatherCode, pt.isDay ?? 1);
+        const isHighPt = dailyHighPts[pt.dayIdx] && Math.abs(dailyHighPts[pt.dayIdx].x - pt.x) < 1;
+        tip.innerHTML =
+          `<div class="font-bold text-[#FAC809]">${tStr}${isHighPt ? ' · Peak High' : ''}</div>` +
+          `<div>${info.label} · <strong>${Math.round(pt.v)}°</strong></div>` +
+          `<div class="text-[#00B2E9]">Rain chance ${Math.round(pt.p)}% · Day ${fmtTemp(d.maxC, false)} / ${fmtTemp(d.minC, false)}</div>` +
+          `<div class="mt-0.5 text-[9px] text-[#F4E3B7]/60">Tap for full day breakdown</div>`;
+        tip.classList.remove('hidden');
+        const viewLeft = scrollWrap ? scrollWrap.scrollLeft : 0;
+        const viewW = scrollWrap ? scrollWrap.clientWidth : totalW;
+        let tipLeft = pt.x + 10;
+        if (tipLeft + 205 > viewLeft + viewW) tipLeft = Math.max(viewLeft + 4, pt.x - 215);
+        tip.style.left = tipLeft + 'px';
+      };
+
+      const hideDailyTip = () => {
+        if (ch) ch.setAttribute('stroke-opacity', '0');
+        if (hDot) hDot.setAttribute('opacity', '0');
+        if (tip) tip.classList.add('hidden');
+      };
+
+      chartWrap.onpointermove = (e) => updateDailyTip(e.clientX);
+      chartWrap.onpointerleave = hideDailyTip;
+      chartWrap.onclick = (e) => {
+        const rect = chartWrap.getBoundingClientRect();
+        const x = Math.max(0, Math.min(totalW - 1, e.clientX - rect.left));
+        const dayIdx = Math.max(0, Math.min(days.length - 1, Math.floor(x / colW)));
+        openDayModal(dayIdx);
+      };
+    }
     let activeDayModalIdx = 0;
     function jumpToHourlyDate(targetDate) {
       if (state.hourlyHours < 384) {
@@ -5359,9 +5621,10 @@
       const hourlySec = document.getElementById('hourlySection');
       if (hourlySec) hourlySec.scrollIntoView({ behavior: 'smooth', block: 'start' });
       const strip = document.getElementById('hourlyStrip');
+      const scrollWrap = document.getElementById('hourlyScrollWrap') || strip;
       const targetCard = strip.querySelector(`[data-hour-date="${targetDate}"]`);
       if (targetCard) {
-        strip.scrollTo({ left: targetCard.offsetLeft - strip.offsetLeft, behavior: 'smooth' });
+        scrollWrap.scrollTo({ left: targetCard.offsetLeft - strip.offsetLeft, behavior: 'smooth' });
       }
     }
 
