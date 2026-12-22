@@ -1423,7 +1423,7 @@
         state.map.addControl(new LocateControl());
         state.map.on('click', handleMapClick);
       } else {
-        state.map.setView([lat, lon], 7);
+        state.map.panTo([lat, lon], { animate: true });
       }
 
       if (state.marker) {
@@ -2078,10 +2078,11 @@
         }
 
         allCells.forEach((cell) => {
-          const isAp = state.approachingStormCell && !state.approachingStormCell.sameAsClosest && haversineMiles(cell.lat, cell.lon, state.approachingStormCell.lat, state.approachingStormCell.lon) < 12;
+          const cellAp = checkApproachToUser(cell.lat, cell.lon, cell.rateLatPerMin, cell.rateLonPerMin, cell.miles);
+          const isAp = Boolean(cellAp);
           const markerCol = isAp ? '#FFFFFF' : cell.cls.color;
           const trackCol = isAp ? '#FFFFFF' : cell.cls.color;
-          const apHalo = isAp ? (state.approachingStormCell.approachHalo || null) : null;
+          const apHalo = isAp ? (cellAp.haloColor || null) : null;
           const distLabel = state.unit === 'imperial' ? `${Math.round(cell.miles)} mi ${cell.dir}` : `${Math.round(cell.miles * 1.60934)} km ${cell.dir}`;
           const speedLabel = cell.speedMph >= 3
             ? `Moving ${cell.moveDir} at ${state.unit === 'imperial' ? cell.speedMph + ' mph' : Math.round(cell.speedMph * 1.6) + ' km/h'}`
