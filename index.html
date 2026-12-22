@@ -1560,11 +1560,17 @@
 
     function alertCategoryStyle(eventName, severity) {
       const ev = (eventName || '').toLowerCase();
-      if (ev.includes('warning') || severity === 'Extreme' || severity === 'Severe') {
+      if (ev.includes('warning') || ev.includes('emergency')) {
         return { color: '#FD4102', fillColor: '#FD4102', fillOpacity: 0.28, weight: 2, kind: 'Warning' };
       }
       if (ev.includes('watch')) {
         return { color: '#FAC809', fillColor: '#FAC809', fillOpacity: 0.24, weight: 2, kind: 'Watch' };
+      }
+      if (ev.includes('advisory') || ev.includes('statement')) {
+        return { color: '#00B2E9', fillColor: '#00B2E9', fillOpacity: 0.22, weight: 1.5, kind: 'Advisory' };
+      }
+      if (severity === 'Extreme' || severity === 'Severe') {
+        return { color: '#FD4102', fillColor: '#FD4102', fillOpacity: 0.28, weight: 2, kind: 'Warning' };
       }
       return { color: '#00B2E9', fillColor: '#00B2E9', fillOpacity: 0.22, weight: 1.5, kind: 'Advisory' };
     }
