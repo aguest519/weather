@@ -1688,26 +1688,34 @@
       return { lat, lon };
     }
 
+    let _sharedTileCanvas = null;
+    let _sharedTileCtx = null;
     function loadTilePixels(url, timeoutMs = 4500) {
       return new Promise((resolve) => {
         let settled = false;
+        const img = new Image();
         const finish = (val) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          img.onload = null;
+          img.onerror = null;
+          try { img.src = ''; } catch {}
           resolve(val);
         };
         const timer = setTimeout(() => finish(null), timeoutMs);
-        const img = new Image();
         img.crossOrigin = 'anonymous';
         img.onload = () => {
           try {
-            const canvas = document.createElement('canvas');
-            canvas.width = 256;
-            canvas.height = 256;
-            const ctx = canvas.getContext('2d', { willReadFrequently: true });
-            ctx.drawImage(img, 0, 0);
-            const data = ctx.getImageData(0, 0, 256, 256).data;
+            if (!_sharedTileCanvas) {
+              _sharedTileCanvas = document.createElement('canvas');
+              _sharedTileCanvas.width = 256;
+              _sharedTileCanvas.height = 256;
+              _sharedTileCtx = _sharedTileCanvas.getContext('2d', { willReadFrequently: true });
+            }
+            _sharedTileCtx.clearRect(0, 0, 256, 256);
+            _sharedTileCtx.drawImage(img, 0, 0);
+            const data = _sharedTileCtx.getImageData(0, 0, 256, 256).data;
             finish(data);
           } catch (err) {
             console.warn('[Track] tile read failed:', url, err);
@@ -1759,20 +1767,23 @@
         }
       }
 
-      const [latestTiles, prevTiles] = await Promise.all([
-        Promise.all(tileCoords.map((t) => loadTilePixels(`${host}${latestFrame.path}/256/${zoom}/${t.tx}/${t.ty}/2/1_1.png`))),
-        hasPrev
-          ? Promise.all(tileCoords.map((t) => loadTilePixels(`${host}${prevFrame.path}/256/${zoom}/${t.tx}/${t.ty}/2/1_1.png`)))
-          : Promise.resolve([])
-      ]);
+      const latestTiles = await Promise.all(
+        tileCoords.map((t) => loadTilePixels(`${host}${latestFrame.path}/256/${zoom}/${t.tx}/${t.ty}/2/1_1.png`))
+      );
+      if (myScanId !== state.stormTrackScanId) return;
+      const prevTiles = hasPrev
+        ? await Promise.all(tileCoords.map((t) => loadTilePixels(`${host}${prevFrame.path}/256/${zoom}/${t.tx}/${t.ty}/2/1_1.png`)))
+        : [];
+      if (myScanId !== state.stormTrackScanId) return;
 
       let best = null;
-      const activePts = [];
+      const corePts = [];
+      const nearPts = [];
       tileCoords.forEach((t, ti) => {
         const pixels = latestTiles[ti];
         if (!pixels) return;
-        for (let py = 0; py < 256; py += 3) {
-          for (let px = 0; px < 256; px += 3) {
+        for (let py = 0; py < 256; py += 4) {
+          for (let px = 0; px < 256; px += 4) {
             const idx = (py * 256 + px) * 4;
             const a = pixels[idx + 3];
             if (a < 35) continue;
@@ -1780,9 +1791,14 @@
             const pt = tilePixelToLatLon(t.tx, t.ty, px, py, zoom);
             const miles = haversineMiles(lat, lon, pt.lat, pt.lon);
             const cls = classifyRadarPixel(r, g, b);
-            activePts.push({ lat: pt.lat, lon: pt.lon, miles, cls });
             if (!best || miles < best.miles) {
               best = { ...pt, miles, dir: compassBearing(lat, lon, pt.lat, pt.lon), cls };
+            }
+            if (cls.level >= 2) {
+              corePts.push({ lat: pt.lat, lon: pt.lon, miles, cls });
+            }
+            if (miles <= 85 && (px % 8 === 0) && (py % 8 === 0)) {
+              nearPts.push({ lat: pt.lat, lon: pt.lon, miles, cls });
             }
           }
         }
@@ -2023,9 +2039,10 @@
       }
 
       // 1. Closest cell motion
-      const clusterNow = activePts.filter((p) => haversineMiles(best.lat, best.lon, p.lat, p.lon) <= 45);
-      const nowLat = clusterNow.reduce((s, p) => s + p.lat, 0) / clusterNow.length;
-      const nowLon = clusterNow.reduce((s, p) => s + p.lon, 0) / clusterNow.length;
+      const closestPool = nearPts.length ? nearPts : corePts;
+      const clusterNow = closestPool.filter((p) => haversineMiles(best.lat, best.lon, p.lat, p.lon) <= 45);
+      const nowLat = clusterNow.length ? (clusterNow.reduce((s, p) => s + p.lat, 0) / clusterNow.length) : best.lat;
+      const nowLon = clusterNow.length ? (clusterNow.reduce((s, p) => s + p.lon, 0) / clusterNow.length) : best.lon;
       const closestMotion = computeClusterMotion(nowLat, nowLon);
 
       state.closestStormCell = {
@@ -2057,7 +2074,7 @@
             approachHalo: closestApproach.haloColor
           };
         } else if (hasPrev) {
-          const sortedPts = [...activePts].sort((a, b) => a.miles - b.miles);
+          const sortedPts = [...nearPts].sort((a, b) => a.miles - b.miles);
           const visited = new Uint8Array(sortedPts.length);
           for (let i = 0; i < sortedPts.length; i++) {
             if (visited[i]) continue;
@@ -2101,7 +2118,7 @@
 
       // Cluster RadarScope-style CONVECTIVE CORES ONLY (moderate/heavy/ice-mix: level >= 2)
       // Blue rain bands (level 1) are only tracked if actively approaching your pin.
-      const corePts = activePts.filter((p) => p.cls.level >= 2);
+      // corePts already populated during scan without retaining tens of thousands of light-rain pixels
       const allCells = [];
       // Sort geographically (NOT by distance to user pin) so cells & tracks stay anchored when you move the pin!
       const sortedCores = [...corePts].sort((a, b) => (Math.round(a.lat * 20) - Math.round(b.lat * 20)) || (a.lon - b.lon));
@@ -3185,8 +3202,11 @@
             return tile;
           }
         });
-        // Build a preloaded layer pool so frames crossfade smoothly with zero blanking/flicker
-        const radarTileCache = new Map();
+        // Bounded radar tile cache (prevents iOS Safari WebKit Jetsam OOM crashes)
+        if (!window._radarTileCache) window._radarTileCache = new Map();
+        const radarTileCache = window._radarTileCache;
+        const isTouchIOS = /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && window.innerWidth <= 900);
+        const MAX_RADAR_CACHE = isTouchIOS ? 80 : 180;
         const SmoothRadarLayer = BrandRadarLayer.extend({
           onAdd: function (map) {
             L.GridLayer.prototype.onAdd.call(this, map);
@@ -3246,13 +3266,17 @@
                   }
                 }
                 ctx.putImageData(imgData, 0, 0);
-                if (radarTileCache.size < 450) {
-                  const copy = document.createElement('canvas');
-                  copy.width = size.x;
-                  copy.height = size.y;
-                  copy.getContext('2d').drawImage(tile, 0, 0);
-                  radarTileCache.set(cacheKey, copy);
+                if (radarTileCache.size >= MAX_RADAR_CACHE) {
+                  const oldestKey = radarTileCache.keys().next().value;
+                  const oldCanvas = radarTileCache.get(oldestKey);
+                  if (oldCanvas) { oldCanvas.width = 0; oldCanvas.height = 0; }
+                  radarTileCache.delete(oldestKey);
                 }
+                const copy = document.createElement('canvas');
+                copy.width = size.x;
+                copy.height = size.y;
+                copy.getContext('2d').drawImage(tile, 0, 0);
+                radarTileCache.set(cacheKey, copy);
               } catch {}
               done(null, tile);
             };
