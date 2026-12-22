@@ -1707,15 +1707,10 @@
     }
 
     async function scanRadarCellsAndTrack(lat, lon, host, pastFrames) {
+      const myScanId = (state.stormTrackScanId = (state.stormTrackScanId || 0) + 1);
       state.closestStormCell = null;
       state.approachingStormCell = null;
       state.stormTrackAnimItems = [];
-      state.activeTrackLabelsGroup = null;
-      state.activeTrackLabelsReset = null;
-      if (state.stormTrackLayerGroup && state.map) {
-        state.map.removeLayer(state.stormTrackLayerGroup);
-      }
-      state.stormTrackLayerGroup = L.layerGroup();
 
       if (!pastFrames || !pastFrames.length) {
         renderClosestStorm();
@@ -2063,6 +2058,17 @@
           isPrimary: allCells.length === 0
         });
       }
+
+      // Abort if a newer scan started while tiles were downloading (prevents stale/double tracks)
+      if (myScanId !== state.stormTrackScanId) return;
+
+      // Atomically swap the storm track layer group so tracks never flicker or double-draw
+      state.activeTrackLabelsGroup = null;
+      state.activeTrackLabelsReset = null;
+      if (state.stormTrackLayerGroup && state.map) {
+        state.map.removeLayer(state.stormTrackLayerGroup);
+      }
+      state.stormTrackLayerGroup = L.layerGroup();
 
       // Draw storm markers & projected tracks for ALL cells on map
       if (state.map) {
