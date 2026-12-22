@@ -1953,6 +1953,46 @@
         return { speedMph, moveDir, trackPoints, rateLatPerMin, rateLonPerMin };
       }
 
+      // Compute cell intensity trend (~30m) by comparing latest core vs advection-shifted previous frame
+      function computeCellIntensityTrend(cLat, cLon) {
+        if (!hasPrev || !globalFlow.valid || !prevGridObj || !latestGridObj) return null;
+        const cf = latLonToTileFrac(cLat, cLon, zoom);
+        const gx = Math.round((cf.x - baseOriginTx) * 32);
+        const gy = Math.round((cf.y - baseOriginTy) * 32);
+        const sdx = Math.round(globalFlow.dx);
+        const sdy = Math.round(globalFlow.dy);
+        const P = prevGridObj.g, L = latestGridObj.g;
+        let nowSum = 0, prevSum = 0, nowCnt = 0, prevCnt = 0;
+        for (let wy = -2; wy <= 2; wy++) {
+          for (let wx = -2; wx <= 2; wx++) {
+            const nx = gx + wx, ny = gy + wy;
+            if (nx >= 0 && nx < GRID_N && ny >= 0 && ny < GRID_N) {
+              const lv = L[ny * GRID_N + nx];
+              if (lv > 0) { nowSum += lv; nowCnt++; }
+            }
+            const px = gx - sdx + wx, py = gy - sdy + wy;
+            if (px >= 0 && px < GRID_N && py >= 0 && py < GRID_N) {
+              const pv = P[py * GRID_N + px];
+              if (pv > 0) { prevSum += pv; prevCnt++; }
+            }
+          }
+        }
+        const nowAvg = nowSum / Math.max(1, nowCnt);
+        const prevAvg = prevSum / Math.max(1, prevCnt);
+        if (nowSum < 0.08 && prevSum < 0.08) return null;
+        const dtMins = Math.max(5, Math.round((latestFrame.time - prevFrame.time) / 60));
+        if (prevSum < 0.08 && nowSum >= 0.18) {
+          return { label: 'Strengthening', symbol: '↗', dtMins, bg: '#FCE8DF', fg: '#B82E00' };
+        }
+        if (nowSum >= prevSum * 1.18 && (nowAvg - prevAvg) >= 0.06) {
+          return { label: 'Strengthening', symbol: '↗', dtMins, bg: '#FCE8DF', fg: '#B82E00' };
+        }
+        if (nowSum <= prevSum * 0.82 && (prevAvg - nowAvg) >= 0.06) {
+          return { label: 'Weakening', symbol: '↘', dtMins, bg: '#DFF2F9', fg: '#006A8E' };
+        }
+        return { label: 'Steady', symbol: '→', dtMins, bg: '#F4E3B7', fg: '#5D4B19' };
+      }
+
       const h3 = (state.consensus?.hourly || []).slice(0, 4);
       const maxProb3h = h3.length ? Math.max(0, ...h3.map((h) => h.precipProb || 0)) : 50;
 
@@ -2059,39 +2099,86 @@
         }
       }
 
-      // Cluster ALL active radar cells in the regional scan so every cell gets its own track
+      // Cluster RadarScope-style CONVECTIVE CORES ONLY (moderate/heavy/ice-mix: level >= 2)
+      // Blue rain bands (level 1) are only tracked if actively approaching your pin.
+      const corePts = activePts.filter((p) => p.cls.level >= 2);
       const allCells = [];
       // Sort geographically (NOT by distance to user pin) so cells & tracks stay anchored when you move the pin!
-      const sortedAll = [...activePts].sort((a, b) => (Math.round(a.lat * 20) - Math.round(b.lat * 20)) || (a.lon - b.lon));
-      const cellVisited = new Uint8Array(sortedAll.length);
-      for (let i = 0; i < sortedAll.length && allCells.length < 28; i++) {
+      const sortedCores = [...corePts].sort((a, b) => (Math.round(a.lat * 20) - Math.round(b.lat * 20)) || (a.lon - b.lon));
+      const cellVisited = new Uint8Array(sortedCores.length);
+      for (let i = 0; i < sortedCores.length && allCells.length < 180; i++) {
         if (cellVisited[i]) continue;
-        const seed = sortedAll[i];
+        const seed = sortedCores[i];
         const members = [];
-        for (let j = i; j < sortedAll.length; j++) {
-          if (!cellVisited[j] && haversineMiles(seed.lat, seed.lon, sortedAll[j].lat, sortedAll[j].lon) <= 26) {
+        for (let j = i; j < sortedCores.length; j++) {
+          if (!cellVisited[j] && haversineMiles(seed.lat, seed.lon, sortedCores[j].lat, sortedCores[j].lon) <= 42) {
             cellVisited[j] = 1;
-            members.push(sortedAll[j]);
+            members.push(sortedCores[j]);
           }
         }
-        if (members.length < 4) continue;
-        const cLat = members.reduce((s, p) => s + p.lat, 0) / members.length;
-        const cLon = members.reduce((s, p) => s + p.lon, 0) / members.length;
-        const cMiles = haversineMiles(lat, lon, cLat, cLon);
+        if (members.length < 2) continue;
+        // Anchor the marker on the centroid of the peak-intensity pixels (brightest core), not weaker fringe rain
         const topCls = members.reduce((m, p) => (p.cls.level > m.level ? p.cls : m), members[0].cls);
+        const peakMembers = members.filter((p) => p.cls.level === topCls.level);
+        const anchorPool = peakMembers.length ? peakMembers : members;
+        const cLat = anchorPool.reduce((s, p) => s + p.lat, 0) / anchorPool.length;
+        const cLon = anchorPool.reduce((s, p) => s + p.lon, 0) / anchorPool.length;
+        const cMiles = haversineMiles(lat, lon, cLat, cLon);
         const motion = computeClusterMotion(cLat, cLon);
+        const cellAp = checkApproachToUser(cLat, cLon, motion.rateLatPerMin, motion.rateLonPerMin, cMiles);
+        const trend = computeCellIntensityTrend(cLat, cLon);
         allCells.push({
           lat: cLat,
           lon: cLon,
           miles: cMiles,
           dir: compassBearing(lat, lon, cLat, cLon),
           cls: topCls,
+          trend,
+          coreCount: peakMembers.length,
+          totalCount: members.length,
           speedMph: Math.round(motion.speedMph),
           moveDir: motion.moveDir,
-          trackPoints: motion.trackPoints, rateLatPerMin: motion.rateLatPerMin, rateLonPerMin: motion.rateLonPerMin,
+          trackPoints: motion.trackPoints,
+          rateLatPerMin: motion.rateLatPerMin,
+          rateLonPerMin: motion.rateLonPerMin,
+          cellAp,
+          isApproaching: Boolean(cellAp),
           isPrimary: false
         });
       }
+
+      // Also include any LIGHT-BLUE band (level 1) that is actively approaching the user's pin
+      if (state.approachingStormCell && !state.approachingStormCell.overhead) {
+        const ap = state.approachingStormCell;
+        const nearCore = allCells.some((c) => haversineMiles(c.lat, c.lon, ap.lat, ap.lon) < 28);
+        if (!nearCore) {
+          const apMotion = ap.trackPoints && ap.trackPoints.length >= 2
+            ? { speedMph: ap.speedMph, moveDir: ap.moveDir, trackPoints: ap.trackPoints, rateLatPerMin: ap.rateLatPerMin || 0, rateLonPerMin: ap.rateLonPerMin || 0 }
+            : computeClusterMotion(ap.lat, ap.lon);
+          const apCheck = checkApproachToUser(ap.lat, ap.lon, apMotion.rateLatPerMin, apMotion.rateLonPerMin, ap.miles)
+            || { minD: 0, etaMins: ap.etaMins || 30, color: '#FFFFFF', haloColor: getApproachHalo(ap.miles, ap.etaMins || 30) };
+          allCells.push({
+            lat: ap.lat,
+            lon: ap.lon,
+            miles: ap.miles,
+            dir: ap.dir || compassBearing(lat, lon, ap.lat, ap.lon),
+            cls: ap.cls,
+            trend: computeCellIntensityTrend(ap.lat, ap.lon),
+            coreCount: 1,
+            totalCount: 1,
+            speedMph: Math.round(apMotion.speedMph || ap.speedMph || 0),
+            moveDir: apMotion.moveDir || ap.moveDir || '',
+            trackPoints: apMotion.trackPoints || [],
+            rateLatPerMin: apMotion.rateLatPerMin || 0,
+            rateLonPerMin: apMotion.rateLonPerMin || 0,
+            cellAp: apCheck,
+            isApproaching: true,
+            isBlueApproaching: true,
+            isPrimary: false
+          });
+        }
+      }
+
       if (allCells.length) {
         let closestIdx = 0;
         for (let k = 1; k < allCells.length; k++) {
@@ -2103,173 +2190,164 @@
       // Abort if a newer scan started while tiles were downloading (prevents stale/double tracks)
       if (myScanId !== state.stormTrackScanId) return;
 
-      // Atomically swap the storm track layer group so tracks never flicker or double-draw
+      // Store cells so zoom-level decluttering runs instantaneously on zoomend without re-fetching tiles
+      state.stormTrackCells = allCells;
+      state.stormTrackFallbackBest = (!allCells.length && best) ? best : null;
+
+      if (state.map && !state.stormTrackZoomBound) {
+        state.stormTrackZoomBound = true;
+        state.map.on('zoomend', () => {
+          if (state.stormTrackCells) renderStormTrackCells();
+        });
+      }
+
+      renderStormTrackCells();
+      renderClosestStorm();
+    }
+
+
+    function renderStormTrackCells() {
+      if (!state.map) return;
       state.activeTrackLabelsGroup = null;
       state.activeTrackLabelsReset = null;
-      if (state.stormTrackLayerGroup && state.map) {
+      if (state.stormTrackLayerGroup) {
         state.map.removeLayer(state.stormTrackLayerGroup);
       }
       state.stormTrackLayerGroup = L.layerGroup();
 
-      // Draw storm markers & projected tracks for ALL cells on map
-      if (state.map) {
-        if (!allCells.length) {
-          const cellMarker = L.circleMarker([best.lat, best.lon], {
-            radius: 7,
-            color: '#FFF3D7',
-            fillColor: best.cls.color,
-            fillOpacity: 0.9,
-            weight: 2
-          }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>Closest: ${best.cls.type}</strong><br/>${Math.round(best.miles)} mi ${best.dir} of you</div>`);
-          state.stormTrackLayerGroup.addLayer(cellMarker);
-        }
+      const allCells = state.stormTrackCells || [];
+      const zoom = state.map.getZoom ? state.map.getZoom() : 7;
 
-        allCells.forEach((cell) => {
-          const cellAp = checkApproachToUser(cell.lat, cell.lon, cell.rateLatPerMin, cell.rateLonPerMin, cell.miles);
-          const isAp = Boolean(cellAp);
-          const markerCol = isAp ? '#FFFFFF' : cell.cls.color;
-          const trackCol = isAp ? '#FFFFFF' : cell.cls.color;
-          const apHalo = isAp ? (cellAp.haloColor || null) : null;
-          const distLabel = state.unit === 'imperial' ? `${Math.round(cell.miles)} mi ${cell.dir}` : `${Math.round(cell.miles * 1.60934)} km ${cell.dir}`;
-          const speedLabel = cell.speedMph >= 3
-            ? `Moving ${cell.moveDir} at ${state.unit === 'imperial' ? cell.speedMph + ' mph' : Math.round(cell.speedMph * 1.6) + ' km/h'}`
-            : 'Slow-moving';
+      // Zoom-dependent decluttering: weakest cells fade away as you zoom out, heavy cores stay visible
+      const visibleCells = allCells.filter((cell) => {
+        if (cell.isApproaching || cell.isBlueApproaching) return true; // always show approaching threats to your pin
+        if (cell.cls.level >= 3) return true; // always show heavy (red) storm cores
+        if (zoom <= 5) return false; // US-wide view: heavy red cores + approaching only
+        if (zoom <= 6) return cell.coreCount >= 6 || cell.totalCount >= 12; // regional view: stronger moderate/mix cores only
+        return true; // zoom >= 7: show all moderate/heavy/ice-mix cores
+      });
 
-          const cellMarker = L.circleMarker([cell.lat, cell.lon], {
-            radius: cell.isPrimary || isAp ? 7 : 5.5,
-            color: apHalo || '#FFF3D7',
-            fillColor: markerCol,
-            fillOpacity: 0.95,
-            weight: apHalo ? 2.5 : (cell.isPrimary || isAp ? 2 : 1.5)
-          }).bindPopup(() => buildStormThreatHtml(cell, cellAp, distLabel, speedLabel));
-          state.stormTrackLayerGroup.addLayer(cellMarker);
+      // Scale dot/track thickness subtly with zoom so zoomed-out maps stay crisp
+      const zScale = zoom <= 5 ? 0.78 : (zoom <= 6 ? 0.9 : 1.0);
 
-          if (cell.trackPoints.length >= 2) {
-            const trackLabelGroup = L.layerGroup();
-            let labelsVisible = false;
-            cell.trackPoints.slice(1).forEach((tp) => {
-              const lblIcon = L.divIcon({
-                className: '',
-                html: `<div style="background:#281F00;color:#FFF3D7;border:1px solid ${trackCol};border-radius:999px;padding:1px 6px;font-size:9.5px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.55);pointer-events:none;">${tp.timeStr}</div>`,
-                iconSize: [58, 16],
-                iconAnchor: [-8, 8]
-              });
-              trackLabelGroup.addLayer(L.marker([tp.lat, tp.lon], { icon: lblIcon, interactive: false, zIndexOffset: 900 }));
+      visibleCells.forEach((cell) => {
+        const cellAp = cell.cellAp;
+        const isAp = Boolean(cellAp);
+        const markerCol = isAp ? '#FFFFFF' : cell.cls.color;
+        const trackCol = isAp ? '#FFFFFF' : cell.cls.color;
+        const apHalo = isAp ? (cellAp.haloColor || null) : null;
+        const distLabel = state.unit === 'imperial' ? `${Math.round(cell.miles)} mi ${cell.dir}` : `${Math.round(cell.miles * 1.60934)} km ${cell.dir}`;
+        const speedLabel = cell.speedMph >= 3
+          ? `Moving ${cell.moveDir} at ${state.unit === 'imperial' ? cell.speedMph + ' mph' : Math.round(cell.speedMph * 1.6) + ' km/h'}`
+          : 'Slow-moving';
+
+        const cellMarker = L.circleMarker([cell.lat, cell.lon], {
+          radius: (cell.isPrimary || isAp || cell.cls.level >= 3 ? 5.6 : 4.2) * zScale,
+          color: apHalo || '#FFF3D7',
+          fillColor: markerCol,
+          fillOpacity: 0.95,
+          weight: apHalo ? 2.0 : (cell.isPrimary || isAp ? 1.6 : 1.2)
+        }).bindPopup(() => buildStormThreatHtml(cell, cellAp, distLabel, speedLabel));
+        state.stormTrackLayerGroup.addLayer(cellMarker);
+
+        if (cell.trackPoints && cell.trackPoints.length >= 2) {
+          const trackLabelGroup = L.layerGroup();
+          let labelsVisible = false;
+          cell.trackPoints.slice(1).forEach((tp) => {
+            const lblIcon = L.divIcon({
+              className: '',
+              html: `<div style="background:#281F00;color:#FFF3D7;border:1px solid ${trackCol};border-radius:999px;padding:1px 6px;font-size:9.5px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.55);pointer-events:none;">${tp.timeStr}</div>`,
+              iconSize: [58, 16],
+              iconAnchor: [-8, 8]
             });
+            trackLabelGroup.addLayer(L.marker([tp.lat, tp.lon], { icon: lblIcon, interactive: false, zIndexOffset: 900 }));
+          });
 
-            const toggleTrackTimes = () => {
-              if (state.activeTrackLabelsGroup && state.activeTrackLabelsGroup !== trackLabelGroup) {
-                state.stormTrackLayerGroup.removeLayer(state.activeTrackLabelsGroup);
-                if (state.activeTrackLabelsReset) state.activeTrackLabelsReset();
-              }
-              labelsVisible = !labelsVisible;
-              if (labelsVisible) {
-                trackLabelGroup.addTo(state.stormTrackLayerGroup);
-                state.activeTrackLabelsGroup = trackLabelGroup;
-                state.activeTrackLabelsReset = () => { labelsVisible = false; };
-              } else {
-                state.stormTrackLayerGroup.removeLayer(trackLabelGroup);
-                state.activeTrackLabelsGroup = null;
-                state.activeTrackLabelsReset = null;
-              }
-            };
+          const toggleTrackTimes = () => {
+            if (state.activeTrackLabelsGroup && state.activeTrackLabelsGroup !== trackLabelGroup) {
+              state.stormTrackLayerGroup.removeLayer(state.activeTrackLabelsGroup);
+              if (state.activeTrackLabelsReset) state.activeTrackLabelsReset();
+            }
+            labelsVisible = !labelsVisible;
+            if (labelsVisible) {
+              trackLabelGroup.addTo(state.stormTrackLayerGroup);
+              state.activeTrackLabelsGroup = trackLabelGroup;
+              state.activeTrackLabelsReset = () => { labelsVisible = false; };
+            } else {
+              state.stormTrackLayerGroup.removeLayer(trackLabelGroup);
+              state.activeTrackLabelsGroup = null;
+              state.activeTrackLabelsReset = null;
+            }
+          };
 
-            cellMarker.on('click', toggleTrackTimes);
+          cellMarker.on('click', toggleTrackTimes);
 
-            // RadarScope-style solid spine + dark/gold casing + widening perpendicular T-bars at +15/30/45/60m
-            const casingCol = apHalo || '#1F1800';
-            const spinePts = cell.trackPoints.map((p) => [p.lat, p.lon]);
-            const spineW = cell.isPrimary || isAp ? 3.2 : 2.6;
-            const casingW = apHalo ? 6.4 : (spineW + 2.2);
+          // RadarScope-style solid spine + dark/gold casing + widening perpendicular T-bars at +15/30/45/60m
+          const casingCol = apHalo || '#1F1800';
+          const spinePts = cell.trackPoints.map((p) => [p.lat, p.lon]);
+          const spineW = (cell.isPrimary || isAp || cell.cls.level >= 3 ? 2.1 : 1.7) * zScale;
+          const casingW = apHalo ? 4.4 * zScale : (spineW + 1.4);
 
-            state.stormTrackLayerGroup.addLayer(L.polyline(spinePts, {
+          state.stormTrackLayerGroup.addLayer(L.polyline(spinePts, {
+            color: casingCol,
+            weight: casingW,
+            opacity: apHalo ? 0.95 : 0.78,
+            lineCap: 'round',
+            interactive: false
+          }));
+
+          const poly = L.polyline(spinePts, {
+            color: trackCol,
+            weight: spineW,
+            opacity: 0.98,
+            lineCap: 'round'
+          }).bindPopup(() => buildStormThreatHtml(cell, cellAp, distLabel, speedLabel));
+          poly.on('click', toggleTrackTimes);
+          state.stormTrackLayerGroup.addLayer(poly);
+
+          const p0 = cell.trackPoints[0];
+          const pEnd = cell.trackPoints[cell.trackPoints.length - 1];
+          const cosLat = Math.cos(p0.lat * Math.PI / 180) || 1;
+          const vx = (pEnd.lon - p0.lon) * cosLat;
+          const vy = (pEnd.lat - p0.lat);
+          const vLen = Math.hypot(vx, vy) || 1;
+          const nx = -vy / vLen;
+          const ny = vx / vLen;
+
+          cell.trackPoints.slice(1).forEach((tp) => {
+            const halfWidthMiles = (2.2 + (tp.mins / 60) * 3.8) * (zoom <= 5 ? 1.15 : 1.0);
+            const dLat = (halfWidthMiles / 69.0) * ny;
+            const dLon = (halfWidthMiles / (69.0 * cosLat)) * nx;
+            const barPts = [
+              [tp.lat - dLat, tp.lon - dLon],
+              [tp.lat + dLat, tp.lon + dLon]
+            ];
+
+            state.stormTrackLayerGroup.addLayer(L.polyline(barPts, {
               color: casingCol,
-              weight: casingW,
+              weight: (apHalo ? 3.8 : 2.8) * zScale,
               opacity: apHalo ? 0.95 : 0.78,
-              lineCap: 'round',
+              lineCap: 'butt',
               interactive: false
             }));
 
-            const poly = L.polyline(spinePts, {
+            const tBar = L.polyline(barPts, {
               color: trackCol,
-              weight: spineW,
+              weight: (cell.isPrimary || isAp || cell.cls.level >= 3 ? 1.7 : 1.4) * zScale,
               opacity: 0.98,
-              lineCap: 'round'
-            }).bindPopup(() => buildStormThreatHtml(cell, cellAp, distLabel, speedLabel));
-            poly.on('click', toggleTrackTimes);
-            state.stormTrackLayerGroup.addLayer(poly);
-
-            // Compute track perpendicular unit vector (account for longitude cosine scaling)
-            const p0 = cell.trackPoints[0];
-            const pEnd = cell.trackPoints[cell.trackPoints.length - 1];
-            const cosLat = Math.cos(p0.lat * Math.PI / 180) || 1;
-            const vx = (pEnd.lon - p0.lon) * cosLat;
-            const vy = (pEnd.lat - p0.lat);
-            const vLen = Math.hypot(vx, vy) || 1;
-            const nx = -vy / vLen; // perp unit vector in local metric plane
-            const ny = vx / vLen;
-
-            // Widening T-bars (miles half-width increases with forecast lead time, just like RadarScope)
-            cell.trackPoints.slice(1).forEach((tp) => {
-              const halfWidthMiles = 2.2 + (tp.mins / 60) * 3.8; // ~3.1 mi at +15m -> ~6.0 mi at +60m
-              const dLat = (halfWidthMiles / 69.0) * ny;
-              const dLon = (halfWidthMiles / (69.0 * cosLat)) * nx;
-              const barPts = [
-                [tp.lat - dLat, tp.lon - dLon],
-                [tp.lat + dLat, tp.lon + dLon]
-              ];
-
-              // Casing behind T-bar
-              state.stormTrackLayerGroup.addLayer(L.polyline(barPts, {
-                color: casingCol,
-                weight: apHalo ? 5.6 : 4.6,
-                opacity: apHalo ? 0.95 : 0.78,
-                lineCap: 'butt',
-                interactive: false
-              }));
-
-              const tBar = L.polyline(barPts, {
-                color: trackCol,
-                weight: cell.isPrimary || isAp ? 2.6 : 2.2,
-                opacity: 0.98,
-                lineCap: 'butt'
-              }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>+${tp.mins} min Track</strong><br/>${cell.cls.type} · Est. ${tp.timeStr}<br/><strong>${speedLabel}</strong></div>`);
-              tBar.on('click', () => {
-                if (!labelsVisible) toggleTrackTimes();
-              });
-              state.stormTrackLayerGroup.addLayer(tBar);
+              lineCap: 'butt'
+            }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>+${tp.mins} min Track</strong><br/>${cell.cls.type} · Est. ${tp.timeStr}<br/><strong>${speedLabel}</strong></div>`);
+            tBar.on('click', () => {
+              if (!labelsVisible) toggleTrackTimes();
             });
-          }
-        });
-
-        if (state.approachingStormCell && !state.approachingStormCell.sameAsClosest && !allCells.some((c) => haversineMiles(c.lat, c.lon, state.approachingStormCell.lat, state.approachingStormCell.lon) < 12)) {
-          const ap = state.approachingStormCell;
-          const apCol = ap.approachColor || '#2DD4BF';
-          const apMarker = L.circleMarker([ap.lat, ap.lon], {
-            radius: 7,
-            color: '#FFF3D7',
-            fillColor: apCol,
-            fillOpacity: 0.95,
-            weight: 2
-          }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>Approaching: ${ap.cls.type}</strong><br/>${Math.round(ap.miles)} mi ${ap.dir} · Moving ${ap.moveDir} (ETA ~${ap.etaMins}m)</div>`);
-          state.stormTrackLayerGroup.addLayer(apMarker);
-          if (ap.trackPoints.length >= 2) {
-            const apMoveStr = ap.speedMph >= 3 ? `Moving ${ap.moveDir} at ${state.unit === 'imperial' ? ap.speedMph + ' mph' : Math.round(ap.speedMph * 1.6) + ' km/h'}` : 'Slow-moving';
-            const apPoly = L.polyline(ap.trackPoints.map((p) => [p.lat, p.lon]), {
-              color: apCol,
-              weight: 3.5,
-              dashArray: '6, 6'
-            }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>Approaching: ${ap.cls.type}</strong><br/><strong>${apMoveStr}</strong> (ETA ~${ap.etaMins}m)</div>`);
-            state.stormTrackLayerGroup.addLayer(apPoly);
-          }
+            state.stormTrackLayerGroup.addLayer(tBar);
+          });
         }
+      });
 
-        if (state.showStormTrack) {
-          state.stormTrackLayerGroup.addTo(state.map);
-        }
+      if (state.showStormTrack) {
+        state.stormTrackLayerGroup.addTo(state.map);
       }
-
-      renderClosestStorm();
     }
 
     const TROPICAL_BASINS = {
@@ -4145,9 +4223,14 @@
       const apLine = cellAp
         ? `<div style="margin-top:3px;font-size:11px;font-weight:700;color:#8A5A00;">Approaching your pin · ETA ~${cellAp.etaMins} min (closest ~${Math.round(cellAp.minD)} mi)</div>`
         : '';
+      const trendBadge = cell.trend
+        ? `<div style="display:inline-flex;align-items:center;gap:4px;margin-top:5px;background:${cell.trend.bg};color:${cell.trend.fg};border-radius:999px;padding:2px 8px;font-size:10.5px;font-weight:800;">` +
+          `${cell.trend.symbol} ${cell.trend.label} <span style="font-weight:600;opacity:0.85;">(~${cell.trend.dtMins}m)</span></div>`
+        : '';
       return `<div style="font-family:Inter,sans-serif;color:#362A00;min-width:205px;font-size:12px;line-height:1.35;">` +
              `<strong>${cell.isPrimary ? 'Closest · ' : ''}${cell.cls.type}</strong><br/>` +
              `${distLabel} · <strong>${speedLabel}</strong>` +
+             trendBadge +
              apLine +
              warnHtml +
              probGrid +
