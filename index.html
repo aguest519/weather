@@ -1929,9 +1929,13 @@
       const maxProb3h = h3.length ? Math.max(0, ...h3.map((h) => h.precipProb || 0)) : 50;
 
       function getApproachColor(miles, etaMins) {
-        if (miles <= 15 || etaMins <= 25) return '#FD4102'; // Imminent (Brick)
-        if (miles <= 35 || etaMins <= 55) return '#FAC809'; // Near (Dandelion)
-        return '#00B2E9'; // Distant / low urgency (Sky Blue)
+        return '#FFFFFF'; // All approaching tracks are crisp white
+      }
+
+      function getApproachHalo(miles, etaMins) {
+        if (miles <= 15 || etaMins <= 25) return '#1F1800'; // Imminent: dark outline halo
+        if (miles <= 35 || etaMins <= 55) return '#DAB36B'; // Near: gold outline halo
+        return null; // Distant: plain white
       }
 
       function checkApproachToUser(cLat, cLon, rateLatPerMin, rateLonPerMin, cMiles) {
@@ -1947,7 +1951,7 @@
             bestMins = m;
           }
         }
-        return minD <= 15 ? { minD, etaMins: bestMins, color: getApproachColor(cMiles, bestMins) } : null;
+        return minD <= 15 ? { minD, etaMins: bestMins, color: '#FFFFFF', haloColor: getApproachHalo(cMiles, bestMins) } : null;
       }
 
       // 1. Closest cell motion
@@ -1981,7 +1985,8 @@
             sameAsClosest: true,
             overhead: false,
             etaMins: closestApproach.etaMins,
-            approachColor: closestApproach.color
+            approachColor: '#FFFFFF',
+            approachHalo: closestApproach.haloColor
           };
         } else if (hasPrev) {
           const sortedPts = [...activePts].sort((a, b) => a.miles - b.miles);
@@ -2015,7 +2020,8 @@
                 moveDir: motion.moveDir,
                 trackPoints: motion.trackPoints, rateLatPerMin: motion.rateLatPerMin, rateLonPerMin: motion.rateLonPerMin,
                 etaMins: app.etaMins,
-                approachColor: app.color,
+                approachColor: '#FFFFFF',
+                approachHalo: app.haloColor,
                 sameAsClosest: false,
                 overhead: false
               };
@@ -2073,8 +2079,9 @@
 
         allCells.forEach((cell) => {
           const isAp = state.approachingStormCell && !state.approachingStormCell.sameAsClosest && haversineMiles(cell.lat, cell.lon, state.approachingStormCell.lat, state.approachingStormCell.lon) < 12;
-          const markerCol = isAp ? (state.approachingStormCell.approachColor || '#00B2E9') : cell.cls.color;
-          const trackCol = cell.isPrimary ? '#FAC809' : (isAp ? markerCol : cell.cls.color);
+          const markerCol = isAp ? '#FFFFFF' : cell.cls.color;
+          const trackCol = isAp ? '#FFFFFF' : cell.cls.color;
+          const apHalo = isAp ? (state.approachingStormCell.approachHalo || null) : null;
           const distLabel = state.unit === 'imperial' ? `${Math.round(cell.miles)} mi ${cell.dir}` : `${Math.round(cell.miles * 1.60934)} km ${cell.dir}`;
           const speedLabel = cell.speedMph >= 3
             ? `Moving ${cell.moveDir} at ${state.unit === 'imperial' ? cell.speedMph + ' mph' : Math.round(cell.speedMph * 1.6) + ' km/h'}`
@@ -2082,22 +2089,12 @@
 
           const cellMarker = L.circleMarker([cell.lat, cell.lon], {
             radius: cell.isPrimary || isAp ? 7 : 5.5,
-            color: '#FFF3D7',
+            color: apHalo || '#FFF3D7',
             fillColor: markerCol,
-            fillOpacity: 0.92,
-            weight: cell.isPrimary || isAp ? 2 : 1.5
+            fillOpacity: 0.95,
+            weight: apHalo ? 2.5 : (cell.isPrimary || isAp ? 2 : 1.5)
           }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.isPrimary ? 'Closest · ' : ''}${cell.cls.type}</strong><br/>${distLabel}<br/><strong>${speedLabel}</strong></div>`);
           state.stormTrackLayerGroup.addLayer(cellMarker);
-          if (cell.trackPoints.length >= 2 && cell.rateLatPerMin !== undefined && (cell.rateLatPerMin !== 0 || cell.rateLonPerMin !== 0)) {
-            state.stormTrackAnimItems.push({
-              marker: cellMarker,
-              baseTimeSec: latestFrame.time,
-              lat: cell.lat,
-              lon: cell.lon,
-              rateLatPerMin: cell.rateLatPerMin,
-              rateLonPerMin: cell.rateLonPerMin
-            });
-          }
 
           if (cell.trackPoints.length >= 2) {
             const trackLabelGroup = L.layerGroup();
@@ -2131,10 +2128,19 @@
 
             cellMarker.on('click', toggleTrackTimes);
 
+            if (apHalo) {
+              L.polyline(cell.trackPoints.map((p) => [p.lat, p.lon]), {
+                color: apHalo,
+                weight: 6.5,
+                opacity: 0.9,
+                lineCap: 'round',
+                interactive: false
+              }).addTo(state.stormTrackLayerGroup);
+            }
             const poly = L.polyline(cell.trackPoints.map((p) => [p.lat, p.lon]), {
               color: trackCol,
               weight: cell.isPrimary || isAp ? 3.5 : 2.5,
-              opacity: cell.isPrimary || isAp ? 0.95 : 0.85,
+              opacity: cell.isPrimary || isAp ? 0.98 : 0.85,
               dashArray: '6, 6'
             }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.cls.type} Track</strong><br/>${distLabel}<br/><strong>${speedLabel}</strong><div style="margin-top:3px;font-size:10px;color:#6E5C2E;">Tap again to hide time labels</div></div>`);
             poly.on('click', toggleTrackTimes);
@@ -2143,10 +2149,10 @@
             cell.trackPoints.slice(1).forEach((tp) => {
               const dot = L.circleMarker([tp.lat, tp.lon], {
                 radius: cell.isPrimary || isAp ? 4.5 : 3.5,
-                color: '#362A00',
+                color: apHalo || '#362A00',
                 fillColor: trackCol,
-                fillOpacity: 0.95,
-                weight: 1.5
+                fillOpacity: 0.98,
+                weight: apHalo ? 2 : 1.5
               }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>+${tp.mins} min Track</strong><br/>${cell.cls.type} · Est. ${tp.timeStr}<br/><strong>${speedLabel}</strong></div>`);
               dot.on('click', () => {
                 if (!labelsVisible) toggleTrackTimes();
@@ -2158,7 +2164,7 @@
 
         if (state.approachingStormCell && !state.approachingStormCell.sameAsClosest && !allCells.some((c) => haversineMiles(c.lat, c.lon, state.approachingStormCell.lat, state.approachingStormCell.lon) < 12)) {
           const ap = state.approachingStormCell;
-          const apCol = ap.approachColor || '#00B2E9';
+          const apCol = ap.approachColor || '#2DD4BF';
           const apMarker = L.circleMarker([ap.lat, ap.lon], {
             radius: 7,
             color: '#FFF3D7',
@@ -3187,15 +3193,6 @@
         const isFuture = frame.time > nowSec + 120;
         const tStr = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         document.getElementById('radarTimeBadge').textContent = isFuture ? `${tStr} (Future)` : tStr;
-        if (state.stormTrackAnimItems && state.stormTrackAnimItems.length) {
-          state.stormTrackAnimItems.forEach((it) => {
-            const dtMins = Math.max(-120, Math.min(60, (frame.time - it.baseTimeSec) / 60));
-            it.marker.setLatLng([
-              it.lat + it.rateLatPerMin * dtMins,
-              it.lon + it.rateLonPerMin * dtMins
-            ]);
-          });
-        }
       }
     }
 
