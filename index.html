@@ -1699,6 +1699,8 @@
       state.closestStormCell = null;
       state.approachingStormCell = null;
       state.stormTrackAnimItems = [];
+      state.activeTrackLabelsGroup = null;
+      state.activeTrackLabelsReset = null;
       if (state.stormTrackLayerGroup && state.map) {
         state.map.removeLayer(state.stormTrackLayerGroup);
       }
@@ -2087,13 +2089,46 @@
           }
 
           if (cell.trackPoints.length >= 2) {
+            const trackLabelGroup = L.layerGroup();
+            let labelsVisible = false;
+            cell.trackPoints.slice(1).forEach((tp) => {
+              const lblIcon = L.divIcon({
+                className: '',
+                html: `<div style="background:#281F00;color:#FFF3D7;border:1px solid ${trackCol};border-radius:999px;padding:1px 6px;font-size:9.5px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.55);pointer-events:none;">${tp.timeStr}</div>`,
+                iconSize: [58, 16],
+                iconAnchor: [-8, 8]
+              });
+              trackLabelGroup.addLayer(L.marker([tp.lat, tp.lon], { icon: lblIcon, interactive: false, zIndexOffset: 900 }));
+            });
+
+            const toggleTrackTimes = () => {
+              if (state.activeTrackLabelsGroup && state.activeTrackLabelsGroup !== trackLabelGroup) {
+                state.stormTrackLayerGroup.removeLayer(state.activeTrackLabelsGroup);
+                if (state.activeTrackLabelsReset) state.activeTrackLabelsReset();
+              }
+              labelsVisible = !labelsVisible;
+              if (labelsVisible) {
+                trackLabelGroup.addTo(state.stormTrackLayerGroup);
+                state.activeTrackLabelsGroup = trackLabelGroup;
+                state.activeTrackLabelsReset = () => { labelsVisible = false; };
+              } else {
+                state.stormTrackLayerGroup.removeLayer(trackLabelGroup);
+                state.activeTrackLabelsGroup = null;
+                state.activeTrackLabelsReset = null;
+              }
+            };
+
+            cellMarker.on('click', toggleTrackTimes);
+
             const poly = L.polyline(cell.trackPoints.map((p) => [p.lat, p.lon]), {
               color: trackCol,
               weight: cell.isPrimary || isAp ? 3.5 : 2.5,
               opacity: cell.isPrimary || isAp ? 0.95 : 0.85,
               dashArray: '6, 6'
-            }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.cls.type} Track</strong><br/>${distLabel}<br/><strong>${speedLabel}</strong></div>`);
+            }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.cls.type} Track</strong><br/>${distLabel}<br/><strong>${speedLabel}</strong><div style="margin-top:3px;font-size:10px;color:#6E5C2E;">Tap again to hide time labels</div></div>`);
+            poly.on('click', toggleTrackTimes);
             state.stormTrackLayerGroup.addLayer(poly);
+
             cell.trackPoints.slice(1).forEach((tp) => {
               const dot = L.circleMarker([tp.lat, tp.lon], {
                 radius: cell.isPrimary || isAp ? 4.5 : 3.5,
@@ -2102,6 +2137,9 @@
                 fillOpacity: 0.95,
                 weight: 1.5
               }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>+${tp.mins} min Track</strong><br/>${cell.cls.type} · Est. ${tp.timeStr}<br/><strong>${speedLabel}</strong></div>`);
+              dot.on('click', () => {
+                if (!labelsVisible) toggleTrackTimes();
+              });
               state.stormTrackLayerGroup.addLayer(dot);
             });
           }
