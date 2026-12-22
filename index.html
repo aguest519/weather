@@ -1410,12 +1410,24 @@
             L.DomEvent.disableClickPropagation(container);
             L.DomEvent.on(btn, 'click', function(ev) {
               L.DomEvent.preventDefault(ev);
-              if (state.map && state.lat != null && state.lon != null) {
-                state.map.setView([state.lat, state.lon], Math.max(state.map.getZoom(), 9), { animate: true });
-                if (state.marker) {
-                  state.marker.bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${state.locationName || 'Your Location'}</strong><br/>${state.lat.toFixed(2)}°, ${state.lon.toFixed(2)}°</div>`).openPopup();
-                }
+              if (!navigator.geolocation) {
+                showToast('Geolocation is not supported by your browser.');
+                return;
               }
+              showToast('Finding your current location...');
+              navigator.geolocation.getCurrentPosition(
+                async (pos) => {
+                  const gLat = pos.coords.latitude;
+                  const gLon = pos.coords.longitude;
+                  const name = await reverseGeocodeName(gLat, gLon, 'Current Location');
+                  if (state.map) state.map.panTo([gLat, gLon], { animate: true });
+                  loadWeatherForLocation(gLat, gLon, name);
+                },
+                () => {
+                  showToast('Location permission denied or unavailable.');
+                },
+                { timeout: 8000, maximumAge: 60000 }
+              );
             });
             return container;
           }
@@ -2028,9 +2040,10 @@
 
       // Cluster ALL active radar cells in the regional scan so every cell gets its own track
       const allCells = [];
-      const sortedAll = [...activePts].sort((a, b) => a.miles - b.miles);
+      // Sort geographically (NOT by distance to user pin) so cells & tracks stay anchored when you move the pin!
+      const sortedAll = [...activePts].sort((a, b) => (Math.round(a.lat * 20) - Math.round(b.lat * 20)) || (a.lon - b.lon));
       const cellVisited = new Uint8Array(sortedAll.length);
-      for (let i = 0; i < sortedAll.length && allCells.length < 18; i++) {
+      for (let i = 0; i < sortedAll.length && allCells.length < 28; i++) {
         if (cellVisited[i]) continue;
         const seed = sortedAll[i];
         const members = [];
@@ -2055,8 +2068,15 @@
           speedMph: Math.round(motion.speedMph),
           moveDir: motion.moveDir,
           trackPoints: motion.trackPoints, rateLatPerMin: motion.rateLatPerMin, rateLonPerMin: motion.rateLonPerMin,
-          isPrimary: allCells.length === 0
+          isPrimary: false
         });
+      }
+      if (allCells.length) {
+        let closestIdx = 0;
+        for (let k = 1; k < allCells.length; k++) {
+          if (allCells[k].miles < allCells[closestIdx].miles) closestIdx = k;
+        }
+        allCells[closestIdx].isPrimary = true;
       }
 
       // Abort if a newer scan started while tiles were downloading (prevents stale/double tracks)
@@ -2100,7 +2120,7 @@
             fillColor: markerCol,
             fillOpacity: 0.95,
             weight: apHalo ? 2.5 : (cell.isPrimary || isAp ? 2 : 1.5)
-          }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.isPrimary ? 'Closest · ' : ''}${cell.cls.type}</strong><br/>${distLabel}<br/><strong>${speedLabel}</strong></div>`);
+          }).bindPopup(() => buildStormThreatHtml(cell, cellAp, distLabel, speedLabel));
           state.stormTrackLayerGroup.addLayer(cellMarker);
 
           if (cell.trackPoints.length >= 2) {
@@ -2135,36 +2155,68 @@
 
             cellMarker.on('click', toggleTrackTimes);
 
-            if (apHalo) {
-              L.polyline(cell.trackPoints.map((p) => [p.lat, p.lon]), {
-                color: apHalo,
-                weight: 6.5,
-                opacity: 0.9,
-                lineCap: 'round',
-                interactive: false
-              }).addTo(state.stormTrackLayerGroup);
-            }
-            const poly = L.polyline(cell.trackPoints.map((p) => [p.lat, p.lon]), {
+            // RadarScope-style solid spine + dark/gold casing + widening perpendicular T-bars at +15/30/45/60m
+            const casingCol = apHalo || '#1F1800';
+            const spinePts = cell.trackPoints.map((p) => [p.lat, p.lon]);
+            const spineW = cell.isPrimary || isAp ? 3.2 : 2.6;
+            const casingW = apHalo ? 6.4 : (spineW + 2.2);
+
+            L.polyline(spinePts, {
+              color: casingCol,
+              weight: casingW,
+              opacity: apHalo ? 0.95 : 0.78,
+              lineCap: 'round',
+              interactive: false
+            }).addTo(state.stormTrackLayerGroup);
+
+            const poly = L.polyline(spinePts, {
               color: trackCol,
-              weight: cell.isPrimary || isAp ? 3.5 : 2.5,
-              opacity: cell.isPrimary || isAp ? 0.98 : 0.85,
-              dashArray: '6, 6'
-            }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>${cell.cls.type} Track</strong><br/>${distLabel}<br/><strong>${speedLabel}</strong><div style="margin-top:3px;font-size:10px;color:#6E5C2E;">Tap again to hide time labels</div></div>`);
+              weight: spineW,
+              opacity: 0.98,
+              lineCap: 'round'
+            }).bindPopup(() => buildStormThreatHtml(cell, cellAp, distLabel, speedLabel));
             poly.on('click', toggleTrackTimes);
             state.stormTrackLayerGroup.addLayer(poly);
 
+            // Compute track perpendicular unit vector (account for longitude cosine scaling)
+            const p0 = cell.trackPoints[0];
+            const pEnd = cell.trackPoints[cell.trackPoints.length - 1];
+            const cosLat = Math.cos(p0.lat * Math.PI / 180) || 1;
+            const vx = (pEnd.lon - p0.lon) * cosLat;
+            const vy = (pEnd.lat - p0.lat);
+            const vLen = Math.hypot(vx, vy) || 1;
+            const nx = -vy / vLen; // perp unit vector in local metric plane
+            const ny = vx / vLen;
+
+            // Widening T-bars (miles half-width increases with forecast lead time, just like RadarScope)
             cell.trackPoints.slice(1).forEach((tp) => {
-              const dot = L.circleMarker([tp.lat, tp.lon], {
-                radius: cell.isPrimary || isAp ? 4.5 : 3.5,
-                color: apHalo || '#362A00',
-                fillColor: trackCol,
-                fillOpacity: 0.98,
-                weight: apHalo ? 2 : 1.5
+              const halfWidthMiles = 2.2 + (tp.mins / 60) * 3.8; // ~3.1 mi at +15m -> ~6.0 mi at +60m
+              const dLat = (halfWidthMiles / 69.0) * ny;
+              const dLon = (halfWidthMiles / (69.0 * cosLat)) * nx;
+              const barPts = [
+                [tp.lat - dLat, tp.lon - dLon],
+                [tp.lat + dLat, tp.lon + dLon]
+              ];
+
+              // Casing behind T-bar
+              L.polyline(barPts, {
+                color: casingCol,
+                weight: apHalo ? 5.6 : 4.6,
+                opacity: apHalo ? 0.95 : 0.78,
+                lineCap: 'butt',
+                interactive: false
+              }).addTo(state.stormTrackLayerGroup);
+
+              const tBar = L.polyline(barPts, {
+                color: trackCol,
+                weight: cell.isPrimary || isAp ? 2.6 : 2.2,
+                opacity: 0.98,
+                lineCap: 'butt'
               }).bindPopup(`<div style="font-family:Inter,sans-serif;color:#362A00;font-size:12px;"><strong>+${tp.mins} min Track</strong><br/>${cell.cls.type} · Est. ${tp.timeStr}<br/><strong>${speedLabel}</strong></div>`);
-              dot.on('click', () => {
+              tBar.on('click', () => {
                 if (!labelsVisible) toggleTrackTimes();
               });
-              state.stormTrackLayerGroup.addLayer(dot);
+              state.stormTrackLayerGroup.addLayer(tBar);
             });
           }
         });
@@ -3989,6 +4041,95 @@
       });
     }
 
+    function parseSpcProbVal(props) {
+      const lbl = String(props?.LABEL || props?.label || props?.DN || '').toUpperCase().trim();
+      const isSign = lbl.includes('SIGN') || lbl.includes('CIG');
+      const m = lbl.match(/(\d+)/);
+      const pct = m ? Number(m[1]) : 0;
+      return { pct, isSign, label: lbl };
+    }
+
+    function getSpcCellProbs(lat, lon) {
+      const store = state.spcProbFeatures || { tornado: [], hail: [], wind: [] };
+      const bestFor = (arr) => {
+        let bestPct = 0, sig = false;
+        (arr || []).forEach((f) => {
+          if (!pointInGeoJsonFeature(lon, lat, f)) return;
+          const v = parseSpcProbVal(f.properties);
+          if (v.isSign) sig = true;
+          if (v.pct > bestPct) bestPct = v.pct;
+        });
+        return { pct: bestPct, sig };
+      };
+      return {
+        tornado: bestFor(store.tornado),
+        hail: bestFor(store.hail),
+        wind: bestFor(store.wind)
+      };
+    }
+
+    function getIntersectingWarningThreats(lat, lon) {
+      const alerts = state.nationalAlerts || [];
+      const hits = [];
+      for (const feat of alerts) {
+        if (!feat?.geometry) continue;
+        if (!pointInGeoJsonFeature(lon, lat, feat)) continue;
+        const p = feat.properties || {};
+        const ev = p.event || '';
+        if (!/warning|watch/i.test(ev)) continue;
+        const params = p.parameters || {};
+        const hail = params.maxHailSize?.[0] || null;
+        const wind = params.maxWindGust?.[0] || null;
+        const tor = params.tornadoDetection?.[0] || null;
+        hits.push({ event: ev, hail, wind, tor });
+        if (hits.length >= 2) break;
+      }
+      return hits;
+    }
+
+    function buildStormThreatHtml(cell, cellAp, distLabel, speedLabel) {
+      const probs = getSpcCellProbs(cell.lat, cell.lon);
+      const warns = getIntersectingWarningThreats(cell.lat, cell.lon);
+      const fmtP = (o, low) => o.pct > 0 ? `${o.pct}%${o.sig ? ' <span style="color:#FD4102;font-weight:800;">SIG</span>' : ''}` : low;
+      const probGrid =
+        `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-top:6px;">` +
+          `<div style="background:#F4E3B7;border-radius:6px;padding:4px 3px;text-align:center;">` +
+            `<div style="font-size:9px;color:#6E5C2E;font-weight:700;">HAIL</div>` +
+            `<div style="font-size:11px;font-weight:800;">${fmtP(probs.hail, '&lt;5%')}</div>` +
+          `</div>` +
+          `<div style="background:#F4E3B7;border-radius:6px;padding:4px 3px;text-align:center;">` +
+            `<div style="font-size:9px;color:#6E5C2E;font-weight:700;">WIND</div>` +
+            `<div style="font-size:11px;font-weight:800;">${fmtP(probs.wind, '&lt;5%')}</div>` +
+          `</div>` +
+          `<div style="background:#F4E3B7;border-radius:6px;padding:4px 3px;text-align:center;">` +
+            `<div style="font-size:9px;color:#6E5C2E;font-weight:700;">TOR</div>` +
+            `<div style="font-size:11px;font-weight:800;">${fmtP(probs.tornado, '&lt;2%')}</div>` +
+          `</div>` +
+        `</div>`;
+      const warnHtml = warns.map((w) => {
+        const parts = [];
+        if (w.hail && w.hail !== '0.00') parts.push(`Hail ${w.hail} in`);
+        if (w.wind) parts.push(`Wind ${w.wind}`);
+        if (w.tor) parts.push(`Tornado: ${w.tor}`);
+        const isWarn = /warning/i.test(w.event);
+        const bg = isWarn ? '#FD4102' : '#FAC809';
+        const fg = isWarn ? '#FFF3D7' : '#362A00';
+        return `<div style="margin-top:6px;background:${bg};color:${fg};border-radius:7px;padding:4px 7px;font-size:10.5px;font-weight:700;">` +
+               `${w.event}${parts.length ? `<div style="font-weight:600;font-size:10px;margin-top:1px;">${parts.join(' · ')}</div>` : ''}</div>`;
+      }).join('');
+      const apLine = cellAp
+        ? `<div style="margin-top:3px;font-size:11px;font-weight:700;color:#8A5A00;">Approaching your pin · ETA ~${cellAp.etaMins} min (closest ~${Math.round(cellAp.minD)} mi)</div>`
+        : '';
+      return `<div style="font-family:Inter,sans-serif;color:#362A00;min-width:205px;font-size:12px;line-height:1.35;">` +
+             `<strong>${cell.isPrimary ? 'Closest · ' : ''}${cell.cls.type}</strong><br/>` +
+             `${distLabel} · <strong>${speedLabel}</strong>` +
+             apLine +
+             warnHtml +
+             probGrid +
+             `<div style="margin-top:5px;font-size:9.5px;color:#6E5C2E;">SPC Day 1 Threat % · Tap track to toggle arrival times</div>` +
+             `</div>`;
+    }
+
     async function fetchSpcOutlooks(lat, lon) {
       state.spcRiskSummary = [];
       state.spcActiveDay = state.spcActiveDay || 1;
@@ -4101,6 +4242,28 @@
         });
         state.spcRiskSummary = summary;
         applyActiveSpcDay();
+      } catch {}
+
+      // Fetch SPC Day 1 probabilistic outlooks (Tornado=3, Hail=5, Wind=7) in parallel for storm cell cards
+      try {
+        const probLayers = [
+          { key: 'tornado', id: 3 },
+          { key: 'hail', id: 5 },
+          { key: 'wind', id: 7 }
+        ];
+        state.spcProbFeatures = { tornado: [], hail: [], wind: [] };
+        const pRes = await Promise.allSettled(
+          probLayers.map(async (pl) => {
+            const url = `https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer/${pl.id}/query?where=1%3D1&outFields=*&f=geojson`;
+            const res = await fetch(url);
+            if (!res.ok) return { key: pl.key, features: [] };
+            const gj = await res.json();
+            return { key: pl.key, features: gj.features || [] };
+          })
+        );
+        pRes.forEach((r) => {
+          if (r.status === 'fulfilled') state.spcProbFeatures[r.value.key] = r.value.features;
+        });
       } catch {}
     }
 
