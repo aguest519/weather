@@ -3846,12 +3846,42 @@
 
     const SPC_RANKS = { TSTM: 1, MRGL: 2, SLGT: 3, ENH: 4, MDT: 5, HIGH: 6 };
     const SPC_META = {
-      TSTM: { label: 'General Thunderstorm', rank: '0/5', color: '#00B542' },
-      MRGL: { label: 'Marginal Severe Risk', rank: '1/5', color: '#00B542' },
-      SLGT: { label: 'Slight Severe Risk', rank: '2/5', color: '#FAC809' },
-      ENH:  { label: 'Enhanced Severe Risk', rank: '3/5', color: '#FD4102' },
-      MDT:  { label: 'Moderate Severe Risk', rank: '4/5', color: '#FD4102' },
-      HIGH: { label: 'High Severe Risk', rank: '5/5', color: '#FF837C' }
+      TSTM: {
+        label: 'General Thunderstorm', rank: '0/5', scaleIdx: 0, color: '#00B542',
+        summary: 'Non-severe thunderstorms possible.',
+        expect: 'Lightning, brief heavy rain, and occasional gusty winds — severe hail or tornadoes are generally not expected.',
+        action: 'Head indoors when thunder roars and watch radar for passing downpours.'
+      },
+      MRGL: {
+        label: 'Marginal Severe Risk', rank: '1/5', scaleIdx: 1, color: '#00B542',
+        summary: 'Isolated severe storms possible.',
+        expect: 'A few short-lived storms could bring localized damaging winds, small-to-borderline hail, or a brief tornado.',
+        action: 'Stay weather-aware and keep phone alerts on if storms develop nearby.'
+      },
+      SLGT: {
+        label: 'Slight Severe Risk', rank: '2/5', scaleIdx: 2, color: '#FAC809',
+        summary: 'Scattered severe storms possible.',
+        expect: 'Short-lived to organized storms with scattered damaging winds, large hail, and isolated tornadoes possible.',
+        action: 'Have multiple ways to receive warnings and know your shelter spot before storms arrive.'
+      },
+      ENH: {
+        label: 'Enhanced Severe Risk', rank: '3/5', scaleIdx: 3, color: '#FD4102',
+        summary: 'Numerous severe storms possible.',
+        expect: 'More persistent, widespread severe storms — several tornadoes, significant hail, and swaths of damaging wind are possible.',
+        action: 'Review your severe weather plan early and avoid unnecessary travel during peak storm windows.'
+      },
+      MDT: {
+        label: 'Moderate Severe Risk', rank: '4/5', scaleIdx: 4, color: '#FD4102',
+        summary: 'Widespread severe storms likely.',
+        expect: 'Long-lived, intense storms with significant damaging winds, large hail, and strong tornadoes possible.',
+        action: 'Be ready to move to a sturdy shelter immediately if a warning is issued.'
+      },
+      HIGH: {
+        label: 'High Severe Risk', rank: '5/5', scaleIdx: 5, color: '#FF837C',
+        summary: 'Major severe weather outbreak expected.',
+        expect: 'Severe, potentially life-threatening storms with long-track strong tornadoes or destructive wind events.',
+        action: 'Take severe warnings extremely seriously and follow official emergency instructions.'
+      }
     };
 
     function pointInRing(lon, lat, ring) {
@@ -3926,14 +3956,65 @@
 
             if (day === 1 && state.spcLayerGroup) {
               const meta = SPC_META[cat];
-              L.geoJSON(f, {
+              const layer = L.geoJSON(f, {
                 style: {
                   color: meta.color,
                   weight: cat === 'TSTM' ? 1 : 2,
                   fillColor: meta.color,
                   fillOpacity: cat === 'TSTM' ? 0.08 : 0.18
                 }
-              }).bindTooltip(`SPC Day 1: ${meta.label} (${meta.rank})`, { sticky: true }).addTo(state.spcLayerGroup);
+              });
+              layer.bindTooltip(`SPC Day 1: ${meta.label} (${meta.rank}) · Tap for details`, { sticky: true });
+              layer.on('click', (ev) => {
+                if (ev?.originalEvent) L.DomEvent.stopPropagation(ev);
+                const props = f.properties || {};
+                const rawValid = props.VALID || props.valid || '';
+                const rawExp = props.EXPIRE || props.expire || '';
+                const fmtSpcTs = (s) => {
+                  const m = String(s).match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/);
+                  if (!m) return '';
+                  const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+                  return dt.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+                };
+                const vStr = fmtSpcTs(rawValid);
+                const eStr = fmtSpcTs(rawExp);
+                const windowLine = (vStr || eStr)
+                  ? `<div style="margin-top:6px;font-size:10px;color:#6E5C2E;">Valid: ${vStr || 'Now'}${eStr ? ' – ' + eStr : ''}</div>`
+                  : '';
+                const meterColors = ['#00B542', '#FAC809', '#FD4102', '#FD4102', '#FF837C'];
+                const meterHtml = meterColors.map((mc, i) => {
+                  const active = (i + 1) <= meta.scaleIdx;
+                  return `<span style="display:inline-block;height:6px;flex:1;border-radius:3px;background:${active ? mc : '#E0D1AA'};"></span>`;
+                }).join('');
+                const wrap = document.createElement('div');
+                wrap.style.cssText = 'font-family:Inter,sans-serif;color:#362A00;min-width:225px;max-width:265px;font-size:12px;line-height:1.4;';
+                wrap.innerHTML =
+                  `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">` +
+                    `<span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;font-size:12.5px;">` +
+                      `<span style="display:inline-block;width:10px;height:10px;border-radius:999px;background:${meta.color};"></span>` +
+                      `${meta.label}` +
+                    `</span>` +
+                    `<span style="background:#362A00;color:#FFF3D7;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;">${meta.rank}</span>` +
+                  `</div>` +
+                  `<div style="display:flex;gap:3px;margin:5px 0 8px 0;">${meterHtml}</div>` +
+                  `<div style="font-weight:700;margin-bottom:3px;">${meta.summary}</div>` +
+                  `<div style="font-size:11px;color:#4D3E11;margin-bottom:5px;">${meta.expect}</div>` +
+                  `<div style="background:#F4E3B7;border-radius:8px;padding:6px 8px;font-size:11px;"><strong>What to do:</strong> ${meta.action}</div>` +
+                  windowLine +
+                  `<div style="display:flex;gap:6px;margin-top:8px;align-items:center;">` +
+                    `<button type="button" data-spc-spot="1" style="flex:1;background:#362A00;color:#FFF3D7;border:none;border-radius:8px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer;">Check weather here</button>` +
+                    `<a href="https://www.spc.noaa.gov/products/outlook/day1otlk.html" target="_blank" rel="noopener" style="font-size:10.5px;font-weight:700;color:#007EA8;text-decoration:none;white-space:nowrap;">SPC Outlook ↗</a>` +
+                  `</div>`;
+                const btn = wrap.querySelector('[data-spc-spot]');
+                if (btn) {
+                  btn.addEventListener('click', () => {
+                    state.map.closePopup();
+                    handleMapClick({ latlng: ev.latlng });
+                  });
+                }
+                L.popup({ maxWidth: 280 }).setLatLng(ev.latlng).setContent(wrap).openOn(state.map);
+              });
+              layer.addTo(state.spcLayerGroup);
             }
 
             if (pointInGeoJsonFeature(lon, lat, f)) {
