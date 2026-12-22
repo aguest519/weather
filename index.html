@@ -1688,8 +1688,16 @@
       return { lat, lon };
     }
 
-    function loadTilePixels(url) {
+    function loadTilePixels(url, timeoutMs = 4500) {
       return new Promise((resolve) => {
+        let settled = false;
+        const finish = (val) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(val);
+        };
+        const timer = setTimeout(() => finish(null), timeoutMs);
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.onload = () => {
@@ -1697,15 +1705,16 @@
             const canvas = document.createElement('canvas');
             canvas.width = 256;
             canvas.height = 256;
-            const ctx = canvas.getContext('2d');
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
             ctx.drawImage(img, 0, 0);
             const data = ctx.getImageData(0, 0, 256, 256).data;
-            resolve(data);
-          } catch {
-            resolve(null);
+            finish(data);
+          } catch (err) {
+            console.warn('[Track] tile read failed:', url, err);
+            finish(null);
           }
         };
-        img.onerror = () => resolve(null);
+        img.onerror = () => finish(null);
         img.src = url;
       });
     }
@@ -1750,12 +1759,12 @@
         }
       }
 
-      const latestTiles = await Promise.all(
-        tileCoords.map((t) => loadTilePixels(`${host}${latestFrame.path}/256/${zoom}/${t.tx}/${t.ty}/2/1_1.png`))
-      );
-      const prevTiles = hasPrev
-        ? await Promise.all(tileCoords.map((t) => loadTilePixels(`${host}${prevFrame.path}/256/${zoom}/${t.tx}/${t.ty}/2/1_1.png`)))
-        : [];
+      const [latestTiles, prevTiles] = await Promise.all([
+        Promise.all(tileCoords.map((t) => loadTilePixels(`${host}${latestFrame.path}/256/${zoom}/${t.tx}/${t.ty}/2/1_1.png`))),
+        hasPrev
+          ? Promise.all(tileCoords.map((t) => loadTilePixels(`${host}${prevFrame.path}/256/${zoom}/${t.tx}/${t.ty}/2/1_1.png`)))
+          : Promise.resolve([])
+      ]);
 
       let best = null;
       const activePts = [];
@@ -1780,9 +1789,21 @@
       });
 
       if (!best) {
+        const loadedCount = latestTiles.filter(Boolean).length;
+        if (loadedCount === 0 && !state._stormTrackRetried && myScanId === state.stormTrackScanId) {
+          state._stormTrackRetried = true;
+          setTimeout(() => {
+            if (myScanId === state.stormTrackScanId) {
+              scanRadarCellsAndTrack(lat, lon, host, pastFrames).catch((err) => console.warn('[Track] retry failed:', err));
+            }
+          }, 2200);
+          return;
+        }
+        state._stormTrackRetried = false;
         renderClosestStorm();
         return;
       }
+      state._stormTrackRetried = false;
 
       // Build downsampled 96x96 intensity grids (3x3 tiles of 256px, block=8px) for true 2D cross-correlation optical flow
       const GRID_N = 96;
@@ -2161,13 +2182,13 @@
             const spineW = cell.isPrimary || isAp ? 3.2 : 2.6;
             const casingW = apHalo ? 6.4 : (spineW + 2.2);
 
-            L.polyline(spinePts, {
+            state.stormTrackLayerGroup.addLayer(L.polyline(spinePts, {
               color: casingCol,
               weight: casingW,
               opacity: apHalo ? 0.95 : 0.78,
               lineCap: 'round',
               interactive: false
-            }).addTo(state.stormTrackLayerGroup);
+            }));
 
             const poly = L.polyline(spinePts, {
               color: trackCol,
@@ -2199,13 +2220,13 @@
               ];
 
               // Casing behind T-bar
-              L.polyline(barPts, {
+              state.stormTrackLayerGroup.addLayer(L.polyline(barPts, {
                 color: casingCol,
                 weight: apHalo ? 5.6 : 4.6,
                 opacity: apHalo ? 0.95 : 0.78,
                 lineCap: 'butt',
                 interactive: false
-              }).addTo(state.stormTrackLayerGroup);
+              }));
 
               const tBar = L.polyline(barPts, {
                 color: trackCol,
@@ -3184,7 +3205,11 @@
       const nowcastNote = nowcast.length ? ` + ${nowcast.length} future` : '';
       document.getElementById('radarStatusNote').textContent = `Past 2h${nowcastNote} (${allRadar.length} frames)`;
 
-      scanRadarCellsAndTrack(state.lat, state.lon, host, past);
+      scanRadarCellsAndTrack(state.lat, state.lon, host, past).catch((err) => {
+        console.warn('[Track] scan failed:', err);
+        const badge = document.getElementById('closestStormBadge');
+        if (badge) badge.textContent = 'Track Error';
+      });
     }
 
     function showRadarFrame(idx) {
