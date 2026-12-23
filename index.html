@@ -2076,23 +2076,104 @@
           }
         } catch {}
 
-        function saveCustomPins() {
+        function getPinSyncBaseUrl() {
+          const v = (readStorage('atmos_push_worker_url') || document.getElementById('pushWorkerUrlInput')?.value || '').trim().replace(/\/+$/, '');
+          return /^https?:\/\//i.test(v) ? v : '';
+        }
+
+        function setPinSyncStatus(msg, ok = true) {
+          const el = document.getElementById('customPinSyncStatus');
+          if (!el) return;
+          el.textContent = msg;
+          el.style.color = ok ? '#006A8E' : '#B82E00';
+        }
+
+        async function pushCustomPinsToCloud() {
+          const base = getPinSyncBaseUrl();
+          if (!base) return;
+          setPinSyncStatus('Syncing…', true);
+          try {
+            const res = await fetch(`${base}/pins`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ pins: customPinState.pins, visible: customPinState.visible })
+            });
+            if (res.ok) {
+              const j = await res.json().catch(() => ({}));
+              if (j.updatedAt) customPinState.updatedAt = j.updatedAt;
+              saveCustomPinsLocalOnly();
+              setPinSyncStatus(`Synced across devices (${customPinState.pins.length})`, true);
+            } else {
+              setPinSyncStatus('Sync failed (check Worker v5)', false);
+            }
+          } catch {
+            setPinSyncStatus('Offline — saved locally', false);
+          }
+        }
+
+        async function pullCustomPinsFromCloud() {
+          const base = getPinSyncBaseUrl();
+          if (!base) return;
+          try {
+            const res = await fetch(`${base}/pins`, { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (!data || !data.ok) return;
+            const cloudPins = Array.isArray(data.pins) ? data.pins : [];
+            // If cloud is empty and this device already has pins, upload them automatically!
+            if (!cloudPins.length && customPinState.pins.length) {
+              pushCustomPinsToCloud();
+              return;
+            }
+            // Otherwise cloud is authoritative so all devices stay in sync
+            if (cloudPins.length) {
+              customPinState.pins = cloudPins;
+              customPinState.visible = data.visible !== false;
+              customPinState.updatedAt = Number(data.updatedAt || Date.now());
+              saveCustomPinsLocalOnly();
+              renderCustomMapPins();
+              const modal = document.getElementById('customPinsModal');
+              if (modal && modal.style.display === 'flex') refreshCustomPinsList();
+              setPinSyncStatus(`Synced across devices (${cloudPins.length})`, true);
+            }
+          } catch {}
+        }
+
+        function saveCustomPinsLocalOnly() {
           try {
             localStorage.setItem(CUSTOM_PINS_KEY, JSON.stringify({
               pins: customPinState.pins,
-              visible: customPinState.visible
+              visible: customPinState.visible,
+              updatedAt: customPinState.updatedAt || Date.now()
             }));
           } catch {}
+        }
+
+        function saveCustomPins() {
+          customPinState.updatedAt = Date.now();
+          saveCustomPinsLocalOnly();
+          pushCustomPinsToCloud();
         }
 
         function escPinHtml(s) {
           return String(s || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
         }
 
+        function getMaxVisiblePinsForZoom(totalCount, zoom) {
+          if (totalCount <= 1) return totalCount;
+          if (zoom >= 11) return totalCount;                                     // street/city: all pins
+          if (zoom >= 9)  return Math.max(Math.min(5, totalCount), Math.ceil(totalCount * 0.8));  // metro/county
+          if (zoom >= 7.5) return Math.max(Math.min(3, totalCount), Math.ceil(totalCount * 0.55)); // regional
+          if (zoom >= 6)  return Math.min(3, totalCount);                        // state/multi-state
+          return 1;                                                              // US-wide: #1 only
+        }
+
         function renderCustomMapPins() {
           customPinState.group.clearLayers();
           if (!customPinState.visible) return;
-          customPinState.pins.forEach((pin) => {
+          const zoom = state.map && state.map.getZoom ? state.map.getZoom() : 10;
+          const maxShow = getMaxVisiblePinsForZoom(customPinState.pins.length, zoom);
+          customPinState.pins.slice(0, maxShow).forEach((pin, idx) => {
             if (!Number.isFinite(pin.lat) || !Number.isFinite(pin.lon)) return;
             const icon = L.divIcon({
               className: '',
@@ -2103,7 +2184,7 @@
               iconSize: [0, 0],
               iconAnchor: [0, 0]
             });
-            const m = L.marker([pin.lat, pin.lon], { icon, zIndexOffset: 650 }).addTo(customPinState.group);
+            const m = L.marker([pin.lat, pin.lon], { icon, zIndexOffset: 750 - Math.min(idx * 5, 250) }).addTo(customPinState.group);
             m.on('click', (ev) => {
               if (state.radiusTool && state.radiusTool.active) {
                 if (ev?.originalEvent) L.DomEvent.stopPropagation(ev);
@@ -2125,7 +2206,7 @@
               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
                 <div>
                   <div style="font-size:16px;font-weight:800;">Map Reference Pins</div>
-                  <div style="font-size:11px;color:#5D4B19;">Saved on this device — labels only, no weather checks</div>
+                  <div id="customPinSyncStatus" style="font-size:11px;color:#5D4B19;font-weight:700;">Auto-sync uses your Cloudflare Worker</div>
                 </div>
                 <button id="closeCustomPinsModal" type="button" style="background:#362A00;color:#FFF3D7;border:none;border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;">Done</button>
               </div>
@@ -2143,10 +2224,7 @@
                   <input id="customPinVisibleToggle" type="checkbox" style="width:15px;height:15px;accent-color:#362A00;" />
                   Show pins on map
                 </label>
-                <div style="display:flex;gap:6px;">
-                  <button id="customPinExportBtn" type="button" style="background:#F4E3B7;color:#362A00;border:1px solid #362A00;border-radius:8px;padding:4px 8px;font-size:10px;font-weight:700;cursor:pointer;">Copy JSON</button>
-                  <button id="customPinImportBtn" type="button" style="background:#F4E3B7;color:#362A00;border:1px solid #362A00;border-radius:8px;padding:4px 8px;font-size:10px;font-weight:700;cursor:pointer;">Import</button>
-                </div>
+                <button id="customPinSyncNowBtn" type="button" style="background:#DAB36B;color:#000000;border:1px solid #000000;border-radius:8px;padding:4px 9px;font-size:10.5px;font-weight:800;cursor:pointer;">Sync Now</button>
               </div>
               <div id="customPinsList" style="display:flex;flex-direction:column;gap:6px;"></div>
             </div>
@@ -2194,42 +2272,37 @@
             coordEl.value = '';
             showToast(`Added pin "${name}"`);
           };
-          modal.querySelector('#customPinExportBtn').onclick = async () => {
-            const json = JSON.stringify(customPinState.pins, null, 2);
-            try {
-              await navigator.clipboard.writeText(json);
-              showToast('Copied pins JSON to clipboard!');
-            } catch {
-              window.prompt('Copy your pins JSON:', json);
+          modal.querySelector('#customPinSyncNowBtn').onclick = async () => {
+            if (!getPinSyncBaseUrl()) {
+              const entered = window.prompt('Paste your Cloudflare Worker URL (same one used for Push Alerts, e.g. https://your-worker.workers.dev):');
+              if (!entered) return;
+              const cleaned = entered.trim().replace(/\/+$/, '');
+              if (/^https?:\/\//i.test(cleaned)) {
+                writeStorage('atmos_push_worker_url', cleaned);
+                const pushInput = document.getElementById('pushWorkerUrlInput');
+                if (pushInput) pushInput.value = cleaned;
+              } else {
+                showToast('Please enter a valid https:// Worker URL.');
+                return;
+              }
             }
-          };
-          modal.querySelector('#customPinImportBtn').onclick = () => {
-            const raw = window.prompt('Paste pins JSON array to import (merges with existing):');
-            if (!raw) return;
-            try {
-              const arr = JSON.parse(raw);
-              if (!Array.isArray(arr)) throw new Error('Not an array');
-              let added = 0;
-              arr.forEach((p) => {
-                if (p && p.name && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))) {
-                  customPinState.pins.push({
-                    id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                    name: String(p.name).trim(),
-                    lat: Number(p.lat),
-                    lon: Number(p.lon)
-                  });
-                  added++;
-                }
-              });
-              saveCustomPins();
-              renderCustomMapPins();
-              refreshCustomPinsList();
-              showToast(`Imported ${added} pin${added === 1 ? '' : 's'}.`);
-            } catch {
-              showToast('Could not parse JSON array.');
+            if (customPinState.pins.length) {
+              await pushCustomPinsToCloud();
+            } else {
+              await pullCustomPinsFromCloud();
             }
           };
           return modal;
+        }
+
+        function moveCustomPin(index, delta) {
+          const target = index + delta;
+          if (target < 0 || target >= customPinState.pins.length) return;
+          const arr = customPinState.pins;
+          [arr[index], arr[target]] = [arr[target], arr[index]];
+          saveCustomPins();
+          renderCustomMapPins();
+          refreshCustomPinsList();
         }
 
         function refreshCustomPinsList() {
@@ -2240,10 +2313,13 @@
             list.innerHTML = `<div style="font-size:12px;color:#5D4B19;text-align:center;padding:10px 0;">No reference pins yet. Add one above!</div>`;
             return;
           }
-          list.innerHTML = '';
-          customPinState.pins.forEach((pin) => {
+          list.innerHTML = `<div style="font-size:10.5px;color:#5D4B19;margin-bottom:4px;font-weight:600;">Importance order: #1 stays visible when zoomed out · lower pins fade in as you zoom in</div>`;
+          customPinState.pins.forEach((pin, idx) => {
             const row = document.createElement('div');
-            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;background:#F4E3B7;border:1px solid #362A00;border-radius:10px;padding:7px 9px;';
+            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;background:#F4E3B7;border:1px solid #362A00;border-radius:10px;padding:6px 8px;';
+            const rank = document.createElement('div');
+            rank.style.cssText = 'min-width:22px;height:22px;border-radius:6px;background:#362A00;color:#DAB36B;font-size:10.5px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;';
+            rank.textContent = `#${idx + 1}`;
             const info = document.createElement('div');
             info.style.cssText = 'min-width:0;flex:1;cursor:pointer;';
             info.innerHTML = `<div style="font-size:12.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escPinHtml(pin.name)}</div>
@@ -2252,18 +2328,37 @@
               state.map.panTo([pin.lat, pin.lon], { animate: true });
               modal.style.display = 'none';
             };
+            const controls = document.createElement('div');
+            controls.style.cssText = 'display:flex;align-items:center;gap:3px;flex-shrink:0;';
+            const mkArrow = (sym, delta, disabled, title) => {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.textContent = sym;
+              b.title = title;
+              b.disabled = disabled;
+              b.style.cssText = `width:24px;height:24px;border-radius:6px;border:1px solid #362A00;background:${disabled ? '#E5D5AB' : '#FFF3D7'};color:#362A00;font-size:12px;font-weight:800;line-height:1;cursor:${disabled ? 'default' : 'pointer'};opacity:${disabled ? '0.45' : '1'};`;
+              if (!disabled) b.onclick = () => moveCustomPin(idx, delta);
+              return b;
+            };
+            const upBtn = mkArrow('↑', -1, idx === 0, 'Move up (higher priority)');
+            const downBtn = mkArrow('↓', 1, idx === customPinState.pins.length - 1, 'Move down (lower priority)');
             const del = document.createElement('button');
             del.type = 'button';
-            del.textContent = 'Delete';
-            del.style.cssText = 'background:#FCE8DF;color:#B82E00;border:1px solid #FD4102;border-radius:8px;padding:4px 8px;font-size:10.5px;font-weight:700;cursor:pointer;';
+            del.textContent = '×';
+            del.title = 'Delete pin';
+            del.style.cssText = 'width:24px;height:24px;background:#FCE8DF;color:#B82E00;border:1px solid #FD4102;border-radius:6px;font-size:14px;font-weight:800;line-height:1;cursor:pointer;';
             del.onclick = () => {
               customPinState.pins = customPinState.pins.filter((p) => p.id !== pin.id);
               saveCustomPins();
               renderCustomMapPins();
               refreshCustomPinsList();
             };
+            controls.appendChild(upBtn);
+            controls.appendChild(downBtn);
+            controls.appendChild(del);
+            row.appendChild(rank);
             row.appendChild(info);
-            row.appendChild(del);
+            row.appendChild(controls);
             list.appendChild(row);
           });
         }
@@ -2284,12 +2379,15 @@
               const modal = ensureCustomPinsModal();
               refreshCustomPinsList();
               modal.style.display = 'flex';
+              pullCustomPinsFromCloud();
             });
             return container;
           }
         });
         state.map.addControl(new CustomPinsControl());
+        state.map.on('zoomend', renderCustomMapPins);
         renderCustomMapPins();
+        setTimeout(() => pullCustomPinsFromCloud(), 900);
         state.map.on('click', handleMapClick);
       } else {
         state.map.panTo([lat, lon], { animate: true });
