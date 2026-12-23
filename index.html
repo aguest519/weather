@@ -1435,8 +1435,9 @@
                 'source-layer': 'building',
                 minzoom: 12,
                 paint: {
-                  'fill-color': isDark ? '#1E1E24' : '#E2DDD0',
-                  'fill-outline-color': isDark ? '#2A2A32' : '#CFC9BA'
+                  'fill-color': isDark ? '#2B3038' : '#D4CFC2',
+                  'fill-outline-color': isDark ? '#495261' : '#A69F90',
+                  'fill-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.55, 14, 0.95]
                 }
               },
               {
