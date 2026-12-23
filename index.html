@@ -21,6 +21,9 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -99,6 +102,9 @@
       height: auto !important;
       min-height: 0 !important;
     }
+      .esri-dark-roads { filter: invert(1) hue-rotate(180deg) brightness(0.72) contrast(1.05) saturate(0.25); }
+    .leaflet-gl-layer { z-index: 1 !important; pointer-events: none !important; }
+      .leaflet-gl-layer { z-index: 1 !important; pointer-events: none !important; }
   </style>
 </head>
 <body class="min-h-screen antialiased selection:bg-[#00B2E9]/30 selection:text-[#FFF3D7]">
@@ -1383,20 +1389,388 @@
     function initOrUpdateRadarMap(lat, lon) {
       if (!state.map) {
         state.map = L.map('radarMap', { zoomControl: true, attributionControl: true, maxZoom: 19, minZoom: 3, worldCopyJump: true, zoomSnap: 0.5, wheelDebounceTime: 60 }).setView([lat, lon], 7);
-        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-          maxNativeZoom: 16,
-          maxZoom: 19,
-          updateWhenZooming: false,
-          keepBuffer: 1,
-          attribution: 'Esri'
-        }).addTo(state.map);
-        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
-          maxNativeZoom: 16,
-          maxZoom: 19,
-          updateWhenZooming: false,
-          keepBuffer: 1,
-          opacity: 0.75
-        }).addTo(state.map);
+        // High-res street-level base maps (zoom 19) with Dark / Road / Sat switcher
+        const MAP_STYLE_KEY = 'weather_map_basestyle_v1';
+        // Custom RadarScope-styled Vector Basemaps on OpenFreeMap (100% free, zero API key, zero POIs/hills)
+        function makeRadarVectorStyle(mode) {
+          const isDark = mode === 'dark';
+          return {
+            version: 8,
+            name: isDark ? 'Weather Radar Dark' : 'Weather Radar Road',
+            glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+            sources: {
+              openmaptiles: {
+                type: 'vector',
+                url: 'https://tiles.openfreemap.org/planet'
+              }
+            },
+            layers: [
+              {
+                id: 'background',
+                type: 'background',
+                paint: { 'background-color': isDark ? '#141416' : '#EFECE4' }
+              },
+              {
+                id: 'water',
+                type: 'fill',
+                source: 'openmaptiles',
+                'source-layer': 'water',
+                paint: { 'fill-color': isDark ? '#0F2233' : '#CBDCE8' }
+              },
+              {
+                id: 'waterway',
+                type: 'line',
+                source: 'openmaptiles',
+                'source-layer': 'waterway',
+                minzoom: 9,
+                paint: {
+                  'line-color': isDark ? '#16324A' : '#B3CCE0',
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 14, 1.5]
+                }
+              },
+              {
+                id: 'building',
+                type: 'fill',
+                source: 'openmaptiles',
+                'source-layer': 'building',
+                minzoom: 12,
+                paint: {
+                  'fill-color': isDark ? '#1E1E24' : '#E2DDD0',
+                  'fill-outline-color': isDark ? '#2A2A32' : '#CFC9BA'
+                }
+              },
+              {
+                id: 'road-minor',
+                type: 'line',
+                source: 'openmaptiles',
+                'source-layer': 'transportation',
+                minzoom: 11,
+                filter: ['in', 'class', 'minor', 'service', 'track'],
+                layout: { 'line-cap': 'round', 'line-join': 'round' },
+                paint: {
+                  'line-color': isDark ? '#1F3A4D' : '#FFFFFF',
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.4, 16, 2.2]
+                }
+              },
+              {
+                id: 'road-secondary',
+                type: 'line',
+                source: 'openmaptiles',
+                'source-layer': 'transportation',
+                minzoom: 8,
+                filter: ['in', 'class', 'secondary', 'tertiary'],
+                layout: { 'line-cap': 'round', 'line-join': 'round' },
+                paint: {
+                  'line-color': isDark ? '#285C7D' : '#D5DFE6',
+                  'line-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.45, 13, 0.85],
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.6, 15, 2.6]
+                }
+              },
+              {
+                id: 'road-primary-trunk',
+                type: 'line',
+                source: 'openmaptiles',
+                'source-layer': 'transportation',
+                minzoom: 6,
+                filter: ['in', 'class', 'primary', 'trunk'],
+                layout: { 'line-cap': 'round', 'line-join': 'round' },
+                paint: {
+                  'line-color': isDark ? '#3B89B8' : '#7BAAC7',
+                  'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.35, 11, 0.85],
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.6, 14, 2.4]
+                }
+              },
+              {
+                id: 'road-motorway',
+                type: 'line',
+                source: 'openmaptiles',
+                'source-layer': 'transportation',
+                minzoom: 4,
+                filter: ['==', 'class', 'motorway'],
+                layout: { 'line-cap': 'round', 'line-join': 'round' },
+                paint: {
+                  'line-color': isDark ? '#4DA6DB' : '#4E8FB8',
+                  'line-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.28, 8, 0.7, 12, 0.95],
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.5, 9, 1.3, 15, 3.2]
+                }
+              },
+              {
+                id: 'boundary-county',
+                type: 'line',
+                source: 'openmaptiles',
+                'source-layer': 'boundary',
+                minzoom: 6,
+                filter: ['==', 'admin_level', 6],
+                paint: {
+                  'line-color': isDark ? '#8E969E' : '#9AA1A6',
+                  'line-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.38, 10, 0.72],
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.6, 12, 1.1]
+                }
+              },
+              {
+                id: 'boundary-state',
+                type: 'line',
+                source: 'openmaptiles',
+                'source-layer': 'boundary',
+                filter: ['==', 'admin_level', 4],
+                paint: {
+                  'line-color': isDark ? '#DAB36B' : '#8C723C',
+                  'line-opacity': 0.82,
+                  'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 10, 1.6]
+                }
+              },
+              {
+                id: 'boundary-country',
+                type: 'line',
+                source: 'openmaptiles',
+                'source-layer': 'boundary',
+                filter: ['==', 'admin_level', 2],
+                paint: {
+                  'line-color': isDark ? '#C7C1B2' : '#5E584A',
+                  'line-width': 1.4
+                }
+              },
+              {
+                id: 'place-state-label',
+                type: 'symbol',
+                source: 'openmaptiles',
+                'source-layer': 'place',
+                minzoom: 3,
+                maxzoom: 8,
+                filter: ['==', 'class', 'state'],
+                layout: {
+                  'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+                  'text-font': ['Noto Sans Bold'],
+                  'text-size': ['interpolate', ['linear'], ['zoom'], 3, 9, 7, 13],
+                  'text-transform': 'uppercase',
+                  'text-letter-spacing': 0.12
+                },
+                paint: {
+                  'text-color': isDark ? '#D9CFAF' : '#5D5233',
+                  'text-halo-color': isDark ? '#0D0D0F' : '#FFFFFF',
+                  'text-halo-width': 1.6
+                }
+              },
+              {
+                id: 'place-city-label',
+                type: 'symbol',
+                source: 'openmaptiles',
+                'source-layer': 'place',
+                filter: ['in', 'class', 'city', 'town'],
+                layout: {
+                  'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+                  'text-font': ['Noto Sans Bold'],
+                  'text-size': ['interpolate', ['linear'], ['zoom'], 4, 9.5, 9, 13, 14, 15.5],
+                  'text-padding': 4
+                },
+                paint: {
+                  'text-color': isDark ? '#FFF3D7' : '#281F00',
+                  'text-halo-color': isDark ? '#0D0D0F' : '#FFFFFF',
+                  'text-halo-width': 1.8
+                }
+              },
+              {
+                id: 'place-village-label',
+                type: 'symbol',
+                source: 'openmaptiles',
+                'source-layer': 'place',
+                minzoom: 10,
+                filter: ['in', 'class', 'village', 'suburb', 'neighbourhood'],
+                layout: {
+                  'text-field': ['coalesce', ['get', 'name:en'], ['get', 'name']],
+                  'text-font': ['Noto Sans Regular'],
+                  'text-size': ['interpolate', ['linear'], ['zoom'], 10, 9.5, 14, 12],
+                  'text-padding': 4
+                },
+                paint: {
+                  'text-color': isDark ? '#E8DEC3' : '#4A3F20',
+                  'text-halo-color': isDark ? '#0D0D0F' : '#FFFFFF',
+                  'text-halo-width': 1.5
+                }
+              }
+            ]
+          };
+        }
+
+        const VECTOR_STYLES = {
+          dark: makeRadarVectorStyle('dark'),
+          road: makeRadarVectorStyle('road')
+        };
+
+        let hasVectorGL = false;
+        try {
+          const tc = document.createElement('canvas');
+          const glOk = !!(tc.getContext('webgl2') || tc.getContext('webgl'));
+          const maplibreOk = typeof window.maplibregl === 'object' && typeof L.maplibreGL === 'function';
+          hasVectorGL = glOk && maplibreOk && (typeof Worker === 'function');
+          tc.width = 0; tc.height = 0;
+        } catch { hasVectorGL = false; }
+
+        let sharedVectorLayer = null;
+        let currentVectorStyleKey = null;
+
+        const fallbackRasterGroups = {
+          dark: L.layerGroup([
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+              maxNativeZoom: 16, maxZoom: 19, updateWhenZooming: false, keepBuffer: 1, zIndex: 1, attribution: 'Esri'
+            }),
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+              maxNativeZoom: 16, maxZoom: 19, updateWhenZooming: false, keepBuffer: 1, zIndex: 2, opacity: 0.75
+            })
+          ]),
+          road: L.layerGroup([
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+              maxNativeZoom: 16, maxZoom: 19, updateWhenZooming: false, keepBuffer: 1, zIndex: 1, attribution: 'Esri'
+            }),
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+              maxNativeZoom: 16, maxZoom: 19, updateWhenZooming: false, keepBuffer: 1, zIndex: 2, opacity: 0.9
+            })
+          ])
+        };
+
+        const baseMapGroups = {
+          sat: L.layerGroup([
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+              maxNativeZoom: 18, maxZoom: 19, updateWhenZooming: false, keepBuffer: 1, zIndex: 1, attribution: 'Esri World Imagery'
+            }),
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+              maxNativeZoom: 18, maxZoom: 19, updateWhenZooming: false, keepBuffer: 1, zIndex: 2, opacity: 0.92
+            }),
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+              maxNativeZoom: 16, maxZoom: 19, updateWhenZooming: false, keepBuffer: 1, zIndex: 3, opacity: 0.98
+            })
+          ])
+        };
+
+        let activeBaseStyle = 'dark';
+        try {
+          const savedStyle = localStorage.getItem(MAP_STYLE_KEY);
+          if (savedStyle === 'dark' || savedStyle === 'road' || savedStyle === 'sat') activeBaseStyle = savedStyle;
+        } catch {}
+
+        let baseStyleButtons = {};
+        function setBaseMapStyle(styleKey) {
+          if (styleKey !== 'dark' && styleKey !== 'road' && styleKey !== 'sat') return;
+
+          if (styleKey !== 'sat' && state.map.hasLayer(baseMapGroups.sat)) {
+            state.map.removeLayer(baseMapGroups.sat);
+          }
+          Object.keys(fallbackRasterGroups).forEach((k) => {
+            if ((k !== styleKey || (hasVectorGL && VECTOR_STYLES[styleKey])) && state.map.hasLayer(fallbackRasterGroups[k])) {
+              state.map.removeLayer(fallbackRasterGroups[k]);
+            }
+          });
+
+          if (styleKey === 'sat') {
+            if (sharedVectorLayer && state.map.hasLayer(sharedVectorLayer)) {
+              state.map.removeLayer(sharedVectorLayer);
+            }
+            if (!state.map.hasLayer(baseMapGroups.sat)) baseMapGroups.sat.addTo(state.map);
+            const ordered = [];
+            baseMapGroups.sat.eachLayer((l) => ordered.push(l));
+            ordered.sort((a, b) => (a.options.zIndex || 1) - (b.options.zIndex || 1));
+            for (let i = ordered.length - 1; i >= 0; i--) {
+              if (ordered[i].bringToBack) ordered[i].bringToBack();
+            }
+          } else if (hasVectorGL && VECTOR_STYLES[styleKey]) {
+            try {
+              if (!sharedVectorLayer) {
+                sharedVectorLayer = L.maplibreGL({
+                  style: VECTOR_STYLES[styleKey],
+                  pane: 'tilePane',
+                  interactive: false,
+                  attribution: '&copy; OpenFreeMap &copy; OpenMapTiles &copy; OpenStreetMap'
+                }).addTo(state.map);
+                const mlMap = sharedVectorLayer.getMaplibreMap && sharedVectorLayer.getMaplibreMap();
+                if (mlMap && mlMap.on) {
+                  mlMap.on('error', (ev) => {
+                    const msg = String(ev?.error?.message || ev?.error || '');
+                    console.warn('[MapLibre] handled error:', msg);
+                    if (/worker|webgl|context|style|404|failed to fetch|cors|security/i.test(msg)) {
+                      hasVectorGL = false;
+                      try {
+                        if (sharedVectorLayer && state.map.hasLayer(sharedVectorLayer)) state.map.removeLayer(sharedVectorLayer);
+                      } catch {}
+                      if (activeBaseStyle !== 'sat' && !state.map.hasLayer(fallbackRasterGroups[activeBaseStyle])) {
+                        fallbackRasterGroups[activeBaseStyle].addTo(state.map);
+                        const ordered = [];
+                        fallbackRasterGroups[activeBaseStyle].eachLayer((l) => ordered.push(l));
+                        ordered.sort((a, b) => (a.options.zIndex || 1) - (b.options.zIndex || 1));
+                        for (let i = ordered.length - 1; i >= 0; i--) {
+                          if (ordered[i].bringToBack) ordered[i].bringToBack();
+                        }
+                      }
+                    }
+                  });
+                }
+                currentVectorStyleKey = styleKey;
+              } else {
+                if (!state.map.hasLayer(sharedVectorLayer)) sharedVectorLayer.addTo(state.map);
+                if (currentVectorStyleKey !== styleKey) {
+                  const mlMap = sharedVectorLayer.getMaplibreMap && sharedVectorLayer.getMaplibreMap();
+                  if (mlMap && mlMap.setStyle) mlMap.setStyle(VECTOR_STYLES[styleKey]);
+                  currentVectorStyleKey = styleKey;
+                }
+              }
+            } catch (err) {
+              console.warn('[Map] Radar vector fallback:', err);
+              hasVectorGL = false;
+              if (!state.map.hasLayer(fallbackRasterGroups[styleKey])) fallbackRasterGroups[styleKey].addTo(state.map);
+              const orderedFallback = [];
+              fallbackRasterGroups[styleKey].eachLayer((l) => orderedFallback.push(l));
+              orderedFallback.sort((a, b) => (a.options.zIndex || 1) - (b.options.zIndex || 1));
+              for (let i = orderedFallback.length - 1; i >= 0; i--) {
+                if (orderedFallback[i].bringToBack) orderedFallback[i].bringToBack();
+              }
+            }
+          } else {
+            if (!state.map.hasLayer(fallbackRasterGroups[styleKey])) fallbackRasterGroups[styleKey].addTo(state.map);
+            const ordered = [];
+            fallbackRasterGroups[styleKey].eachLayer((l) => ordered.push(l));
+            ordered.sort((a, b) => (a.options.zIndex || 1) - (b.options.zIndex || 1));
+            for (let i = ordered.length - 1; i >= 0; i--) {
+              if (ordered[i].bringToBack) ordered[i].bringToBack();
+            }
+          }
+          activeBaseStyle = styleKey;
+          try { localStorage.setItem(MAP_STYLE_KEY, styleKey); } catch {}
+          Object.keys(baseStyleButtons).forEach((k) => {
+            const b = baseStyleButtons[k];
+            if (!b) return;
+            const on = k === styleKey;
+            b.style.background = on ? '#DAB36B' : 'transparent';
+            b.style.color = on ? '#000000' : '#FFF3D7';
+          });
+        }
+
+        const BaseStyleControl = L.Control.extend({
+          options: { position: 'topright' },
+          onAdd: function() {
+            const wrap = L.DomUtil.create('div', 'leaflet-control');
+            wrap.style.cssText = 'display:inline-flex;background:rgba(40,31,0,0.92);border:1.5px solid #DAB36B;border-radius:10px;padding:2px;gap:2px;font-family:Inter,system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,0.45);';
+            [
+              { key: 'dark', label: 'Dark' },
+              { key: 'road', label: 'Road' },
+              { key: 'sat', label: 'Hybrid' }
+            ].forEach(({ key, label }) => {
+              const btn = L.DomUtil.create('button', '', wrap);
+              btn.type = 'button';
+              btn.textContent = label;
+              btn.style.cssText = 'border:none;border-radius:7px;padding:4px 8px;font-size:11px;font-weight:800;cursor:pointer;line-height:1.1;';
+              btn.style.background = key === activeBaseStyle ? '#DAB36B' : 'transparent';
+              btn.style.color = key === activeBaseStyle ? '#000000' : '#FFF3D7';
+              btn.onclick = (ev) => {
+                L.DomEvent.stopPropagation(ev);
+                setBaseMapStyle(key);
+              };
+              baseStyleButtons[key] = btn;
+            });
+            L.DomEvent.disableClickPropagation(wrap);
+            return wrap;
+          }
+        });
+        state.map.addControl(new BaseStyleControl());
+        setBaseMapStyle(activeBaseStyle);
         const LocateControl = L.Control.extend({
           options: { position: 'topleft' },
           onAdd: function() {
