@@ -4360,6 +4360,7 @@
     // 6. Load All Data for a Location
     // =========================================================================
     async function loadWeatherForLocation(lat, lon, locationName) {
+      const myLoadId = (state._weatherLoadId = (state._weatherLoadId || 0) + 1);
       state.lat = lat;
       state.lon = lon;
       state.locationName = locationName;
@@ -4371,11 +4372,22 @@
 
       initOrUpdateRadarMap(lat, lon);
 
+      // Fire secondary map overlays & gauges in the background so they NEVER block the consensus forecast
+      fetchNationalAlertsAndZones(lat, lon).catch(() => {});
+      fetchSpcOutlooks(lat, lon).catch(() => {});
+      fetchRiverGauges(lat, lon).catch(() => {});
+      fetchAtlanticHurricanes(lat, lon);
+      fetchLiveLightning(lat, lon);
+      fetchSpcReports(lat, lon);
+
+      // Launch Open-Meteo models, Air Quality, AND NWS simultaneously (no sequential waterfall!)
       const openMeteoModels = MODEL_DEFS.filter((m) => !m.isNws);
-      const [omResults, aqResult] = await Promise.all([
-        Promise.allSettled(openMeteoModels.map((m) => fetchOpenMeteoModel(m, lat, lon))),
-        fetchAirQuality(lat, lon)
-      ]);
+      const nwsPromise = fetchNwsData(lat, lon, null).catch(() => ({ model: { status: 'error' }, observation: null, alerts: [], office: null }));
+      const omAllPromise = Promise.allSettled(openMeteoModels.map((m) => fetchOpenMeteoModel(m, lat, lon)));
+      const aqPromise = fetchAirQuality(lat, lon).catch(() => null);
+
+      const omResults = await omAllPromise;
+      if (myLoadId !== state._weatherLoadId) return;
 
       state.modelsData = {};
       let refTimes = null;
@@ -4391,21 +4403,19 @@
         }
       });
 
+      // First instant paint with all Open-Meteo models while NWS/AQ finish
+      computeConsensus();
+      if (state.consensus) renderAll();
+
+      const [nwsResult, aqResult] = await Promise.all([nwsPromise, aqPromise]);
+      if (myLoadId !== state._weatherLoadId) return;
+
       state.airQuality = aqResult;
-      const [nwsResult] = await Promise.all([
-        fetchNwsData(lat, lon, refTimes),
-        fetchNationalAlertsAndZones(lat, lon),
-        fetchSpcOutlooks(lat, lon),
-        fetchRiverGauges(lat, lon)
-      ]);
-      fetchAtlanticHurricanes(lat, lon);
       state.modelsData['nws'] = nwsResult.model;
       state.nwsObservation = nwsResult.observation;
       state.nwsAlerts = nwsResult.alerts;
       state.nwsOffice = nwsResult.office;
       fetchNwsDiscussions(nwsResult.office);
-      fetchLiveLightning(lat, lon);
-      fetchSpcReports(lat, lon);
 
       state.lastUpdated = new Date();
       document.querySelectorAll('.refresh-spin-icon').forEach((el) => el.classList.remove('animate-spin'));
