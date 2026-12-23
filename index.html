@@ -820,7 +820,7 @@
       showWarnings: true,
       showStormTrack: true,
       showHurricanes: true,
-      showSpcOutlooks: true,
+      showSpcOutlooks: false,
       nationalAlerts: [],
       nearbyAlerts: [],
       warningsLayerGroup: null,
@@ -3084,17 +3084,17 @@
       // Sort geographically (NOT by distance to user pin) so cells & tracks stay anchored when you move the pin!
       const sortedCores = [...corePts].sort((a, b) => (Math.round(a.lat * 20) - Math.round(b.lat * 20)) || (a.lon - b.lon));
       const cellVisited = new Uint8Array(sortedCores.length);
-      for (let i = 0; i < sortedCores.length && allCells.length < 180; i++) {
+      for (let i = 0; i < sortedCores.length && allCells.length < 90; i++) {
         if (cellVisited[i]) continue;
         const seed = sortedCores[i];
         const members = [];
         for (let j = i; j < sortedCores.length; j++) {
-          if (!cellVisited[j] && haversineMiles(seed.lat, seed.lon, sortedCores[j].lat, sortedCores[j].lon) <= 42) {
+          if (!cellVisited[j] && haversineMiles(seed.lat, seed.lon, sortedCores[j].lat, sortedCores[j].lon) <= 62) {
             cellVisited[j] = 1;
             members.push(sortedCores[j]);
           }
         }
-        if (members.length < 2) continue;
+        if (members.length < 3) continue;
         // Anchor the marker on the centroid of the peak-intensity pixels (brightest core), not weaker fringe rain
         const topCls = members.reduce((m, p) => (p.cls.level > m.level ? p.cls : m), members[0].cls);
         const peakMembers = members.filter((p) => p.cls.level === topCls.level);
@@ -3201,7 +3201,7 @@
         if (cell.isApproaching || cell.isBlueApproaching) return true; // always show approaching threats to your pin
         if (cell.cls.level >= 3) return true; // always show heavy (red) storm cores
         if (zoom <= 5) return false; // US-wide view: heavy red cores + approaching only
-        if (zoom <= 6) return cell.coreCount >= 6 || cell.totalCount >= 12; // regional view: stronger moderate/mix cores only
+        if (zoom <= 6) return cell.coreCount >= 10 || cell.totalCount >= 20; // regional view: stronger moderate/mix cores only
         return true; // zoom >= 7: show all moderate/heavy/ice-mix cores
       });
 
