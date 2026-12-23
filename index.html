@@ -3206,7 +3206,7 @@
         if (!window._radarTileCache) window._radarTileCache = new Map();
         const radarTileCache = window._radarTileCache;
         const isTouchIOS = /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && window.innerWidth <= 900);
-        const MAX_RADAR_CACHE = isTouchIOS ? 80 : 180;
+        const MAX_RADAR_CACHE = isTouchIOS ? 48 : 160;
         const SmoothRadarLayer = BrandRadarLayer.extend({
           onAdd: function (map) {
             L.GridLayer.prototype.onAdd.call(this, map);
@@ -3278,14 +3278,31 @@
                 copy.getContext('2d').drawImage(tile, 0, 0);
                 radarTileCache.set(cacheKey, copy);
               } catch {}
+              img.onload = null;
+              img.onerror = null;
+              try { img.src = ''; } catch {}
               done(null, tile);
             };
-            img.onerror = () => done(null, tile);
+            img.onerror = () => {
+              img.onload = null;
+              img.onerror = null;
+              try { img.src = ''; } catch {}
+              done(null, tile);
+            };
             img.src = url;
             return tile;
+          },
+          _removeTile: function (key) {
+            const tile = this._tiles && this._tiles[key];
+            if (tile && tile.el && tile.el.tagName === 'CANVAS') {
+              tile.el.width = 0;
+              tile.el.height = 0;
+            }
+            L.GridLayer.prototype._removeTile.call(this, key);
           }
         });
 
+        // Lazy mounting: do NOT add all ~16 radar layers to the map at once (prevents iOS WebKit Jetsam crashes during fullscreen pan/zoom)
         state.radarLayers = allRadar.map((frame, i) => {
           const isInit = i === latestObsIdx;
           const layer = new SmoothRadarLayer(`${host}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`, {
@@ -3297,7 +3314,10 @@
             updateWhenZooming: false,
             updateWhenIdle: true,
             keepBuffer: 0
-          }).addTo(state.map);
+          });
+          if (isInit && state.showRadar && state.map) {
+            layer.addTo(state.map);
+          }
           return layer;
         });
         state.radarLayer = state.radarLayers[latestObsIdx] || null;
@@ -3328,9 +3348,25 @@
       const fadeOutDelaySec = (stepMs * 0.28 / 1000).toFixed(2);
       const fadeOutSec = (stepMs * 0.68 / 1000).toFixed(2);
 
-      // Staggered dual-edge crossfade: incoming frame glides in while outgoing frame holds briefly then melts out
+      // Lazy mount: keep only active frame (+ outgoing frame during Play crossfade) on the map to prevent iOS WebKit OOM crashes
       state.radarLayers.forEach((lyr, i) => {
-        if (!lyr) return;
+        if (!lyr || !state.map) return;
+        const keepAsPrev = (i === prevIdx && state.radarPlaying && !isLoopReset && targetOpacity > 0 && i !== nextIdx);
+        const shouldMount = (targetOpacity > 0) && (i === nextIdx || keepAsPrev);
+
+        if (!shouldMount) {
+          if (state.map.hasLayer(lyr)) {
+            const cOld = lyr.getContainer && lyr.getContainer();
+            if (cOld) cOld.style.transition = 'none';
+            state.map.removeLayer(lyr);
+          }
+          return;
+        }
+
+        if (!state.map.hasLayer(lyr)) {
+          lyr.options.opacity = 0;
+          lyr.addTo(state.map);
+        }
         const c = lyr.getContainer && lyr.getContainer();
         if (i === nextIdx) {
           if (c) {
@@ -3348,7 +3384,7 @@
           } else {
             lyr.setOpacity(targetOpacity);
           }
-        } else if (i === prevIdx && state.radarPlaying && !isLoopReset && targetOpacity > 0) {
+        } else if (keepAsPrev) {
           if (c) {
             c.style.zIndex = 20;
             c.style.transition = 'none';
@@ -3359,12 +3395,6 @@
           } else {
             lyr.setOpacity(0);
           }
-        } else {
-          if (c) {
-            c.style.transition = 'none';
-            c.style.zIndex = 10;
-          }
-          if (lyr.options.opacity !== 0) lyr.setOpacity(0);
         }
       });
       state.radarLayer = state.radarLayers[nextIdx] || null;
@@ -3429,6 +3459,13 @@
         state.radarTimer = null;
       }
       state.radarPlaying = false;
+      if (state.map && state.radarLayers && state.radarLayers.length) {
+        state.radarLayers.forEach((lyr, i) => {
+          if (lyr && i !== state.radarIndex && state.map.hasLayer(lyr)) {
+            state.map.removeLayer(lyr);
+          }
+        });
+      }
       document.getElementById('radarPlayText').textContent = 'Play';
       document.getElementById('radarPlayIcon').setAttribute('data-lucide', 'play');
       lucide.createIcons();
